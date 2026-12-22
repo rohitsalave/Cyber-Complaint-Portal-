@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="csrf-token" content="{{ csrf_token() }}" />
+  <meta name="description" content="Track your cybercrime complaint status using your composite Mobile Number and Complaint ID." />
+  <title>Track Case Status — Cyber Cell Portal</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("cybercell_theme") || "light";
+        document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="{{ url_for('index') }}" class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="m9 12 2 2 4-4"></path>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">Cyber Cell Portal</span>
+          <span class="brand-sub">Complaint Status Tracker</span>
+        </span>
+      </a>
+      <nav class="topbar-actions" aria-label="Tracker navigation">
+        {% if user %}
+          <span class="session-pill active" id="session-timer" data-duration="{{ session_duration_seconds }}" title="Idle timer starts only when inactive">
+            <span id="session-timer-prefix">Active</span> &middot; <span id="session-timer-text">Timer Paused</span>
+          </span>
+          <a href="{{ url_for('authority_dashboard' if user['role'] in ('authority', 'super_admin') else ('admin_panel' if user['role'] == 'admin' else 'dashboard')) }}" class="btn btn-secondary btn-sm">Back to Dashboard</a>
+          <a href="{{ url_for('logout') }}" class="btn btn-ghost btn-sm">Sign Out</a>
+        {% else %}
+          <a href="{{ url_for('index') }}" class="btn btn-secondary btn-sm">Sign In / Register</a>
+        {% endif %}
+        <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Toggle day or night mode">
+          <span id="theme-toggle-icon" aria-hidden="true">&#9790;</span>
+          <span id="theme-toggle-label">Night Mode</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container container-track">
+    <div class="page-header">
+      <div>
+        <h1>Track Complaint Status</h1>
+        <p>
+          Enter your composite <strong>Tracking ID</strong> combining your 10-digit Mobile Unique ID
+          followed by your Complaint ID (example: <span class="mono">9876543210-CMP-A1B2C3</span>).
+        </p>
+      </div>
+    </div>
+
+    <section class="panel" aria-labelledby="tracker-heading">
+      <div class="panel-header">
+        <div>
+          <h2 id="tracker-heading">Live Case Lookup</h2>
+          <p>Both your mobile number and complaint ID are verified together to prevent unauthorized IDOR guessing.</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <form id="tracker-form" novalidate>
+          <div class="form-group">
+            <label for="track_id_input">Composite Tracking ID<span class="req-star">*</span></label>
+            <div class="tracker-row">
+              <div class="tracker-input-wrap">
+                <input
+                  type="text"
+                  id="track_id_input"
+                  name="tracking_id"
+                  maxlength="21"
+                  placeholder="9876543210-CMP-A1B2C3"
+                  autocomplete="off"
+                />
+                <div class="field-feedback" data-for="track_id_input"></div>
+              </div>
+              <button type="submit" id="track-submit-btn" class="btn btn-primary">Check Status</button>
+            </div>
+            <span class="field-hint">Format: 10-digit mobile (6-9...) + <span class="mono">-CMP-XXXXXX</span> &middot; Try sample: <span class="mono">9876543210-CMP-A104F2</span></span>
+          </div>
+        </form>
+
+        <div id="tracker-error" class="alert alert-error" style="margin-top: 16px;" hidden></div>
+
+        <div id="tracker-result" style="margin-top: 22px; padding-top: 22px; border-top: 1px solid var(--border-subtle);" hidden>
+          <div class="case-item-top">
+            <span id="res-tracking-id" class="tracking-code"></span>
+            <div class="case-badges">
+              <span id="res-severity" class="badge"></span>
+              <span id="res-status" class="badge"></span>
+            </div>
+          </div>
+
+          <div class="stepper" id="res-stepper" aria-label="Case progress timeline">
+            <div class="step-item" data-step="Reported">
+              <div class="step-bar"></div>
+              <span class="step-label">Reported</span>
+            </div>
+            <div class="step-item" data-step="Under Investigation">
+              <div class="step-bar"></div>
+              <span class="step-label">Under Investigation</span>
+            </div>
+            <div class="step-item" data-step="Evidence Analysis">
+              <div class="step-bar"></div>
+              <span class="step-label">Evidence Analysis</span>
+            </div>
+            <div class="step-item" data-step="Escalated to External Agency">
+              <div class="step-bar"></div>
+              <span class="step-label">Escalated</span>
+            </div>
+            <div class="step-item" data-step="Resolved / Closed">
+              <div class="step-bar"></div>
+              <span class="step-label">Resolved</span>
+            </div>
+          </div>
+
+          <div class="meta-grid">
+            <div class="meta-item full">
+              <div class="meta-label">Incident Title</div>
+              <div class="meta-value" id="res-title"></div>
+            </div>
+            <div class="meta-item">
+              <div class="meta-label">Category</div>
+              <div class="meta-value" id="res-category"></div>
+            </div>
+            <div class="meta-item">
+              <div class="meta-label">Assigned Authority / Firm</div>
+              <div class="meta-value" id="res-authority"></div>
+            </div>
+            <div class="meta-item">
+              <div class="meta-label">Incident Date / Time (IST)</div>
+              <div class="meta-value mono" id="res-incident-date"></div>
+            </div>
+            <div class="meta-item">
+              <div class="meta-label">Last Updated (IST)</div>
+              <div class="meta-value mono" id="res-updated-at"></div>
+            </div>
+            <div class="meta-item full">
+              <div class="meta-label">Resolution Remarks</div>
+              <div class="resolution-box" id="res-resolution"></div>
+            </div>
+          </div>
+
+          <div style="margin-top: 20px;">
+            <div class="meta-label" style="margin-bottom: 8px;">Status Change History (IST)</div>
+            <ul class="timeline" id="res-history"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>Cybercrime Reporting &amp; Case Management Portal</span>
+    <span class="mono">IST: {{ current_ist_time }}</span>
+  </footer>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <script>
+    (function () {
+      const CP = window.CyberPortal;
+      const form = document.getElementById("tracker-form");
+      const input = document.getElementById("track_id_input");
+      const submitBtn = document.getElementById("track-submit-btn");
+      const errAlert = document.getElementById("tracker-error");
+      const resultBox = document.getElementById("tracker-result");
+
+      const statusOrder = [
+        "Reported",
+        "Under Investigation",
+        "Evidence Analysis",
+        "Escalated to External Agency",
+        "Resolved / Closed",
+      ];
+
+      function validateComposite(raw) {
+        const cleaned = (raw || "").trim().toUpperCase().replace(/\s+/g, "");
+        if (CP.hasScriptOrHtml(cleaned)) return "Tracking ID cannot contain HTML tags or script code.";
+        if (!cleaned) return "Enter your composite Tracking ID (e.g. 9876543210-CMP-A1B2C3).";
+        if (cleaned.length < 16) {
+          return "Include your 10-digit mobile number followed by your Complaint ID (CMP-XXXXXX).";
+        }
+        const mobile = cleaned.slice(0, 10);
+        if (!CP.isDigitsOnly(mobile)) {
+          return "The first 10 characters must be your registered mobile number.";
+        }
+        const rest = cleaned.slice(10).replace(/^-+/, "");
+        if (!rest.startsWith("CMP-") || rest.length !== 10) {
+          return "Follow your mobile number with a valid Complaint ID (e.g. -CMP-A1B2C3).";
+        }
+        return null;
+      }
+
+      function severityClass(sev) {
+        const s = (sev || "").toLowerCase();
+        if (s === "critical") return "badge-sev-critical";
+        if (s === "high") return "badge-sev-high";
+        if (s === "medium") return "badge-sev-medium";
+        return "badge-sev-low";
+      }
+
+      function statusClass(status) {
+        const s = (status || "").toLowerCase();
+        if (s.includes("resolved")) return "badge-status-resolved";
+        if (s.includes("escalated")) return "badge-status-escalated";
+        if (s.includes("evidence")) return "badge-status-evidence-analysis";
+        if (s.includes("investigation")) return "badge-status-under-investigation";
+        return "badge-status-reported";
+      }
+
+      input.addEventListener("input", () => {
+        if (!input.value.trim()) {
+          CP.setFieldState(input, null, null);
+          return;
+        }
+        const err = validateComposite(input.value);
+        CP.setFieldState(input, err, err ? null : "Valid Tracking ID format");
+      });
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        errAlert.hidden = true;
+        resultBox.hidden = true;
+
+        const err = validateComposite(input.value);
+        if (!CP.setFieldState(input, err)) return;
+
+        const rawId = input.value.trim().toUpperCase();
+        const origLabel = submitBtn.textContent;
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Checking...";
+
+        try {
+          const resp = await fetch("/api/track/" + encodeURIComponent(rawId), { cache: "no-store" });
+          const data = await resp.json();
+
+          if (!resp.ok) {
+            errAlert.textContent = data.error || "Complaint not found.";
+            errAlert.hidden = false;
+            return;
+          }
+
+          document.getElementById("res-tracking-id").textContent = data.tracking_id || "—";
+          document.getElementById("res-title").textContent = data.title || "—";
+          document.getElementById("res-category").textContent = data.category || "—";
+          const authText = data.assigned_officer_note
+            ? data.assigned_authority + " (" + data.assigned_officer_note + ")"
+            : data.assigned_authority || "Unassigned";
+          document.getElementById("res-authority").textContent = authText;
+          document.getElementById("res-incident-date").textContent = data.incident_date_ist || "—";
+          document.getElementById("res-updated-at").textContent = data.updated_at_ist || data.created_at_ist || "—";
+          document.getElementById("res-resolution").textContent =
+            data.resolution && data.resolution.trim()
+              ? data.resolution
+              : "No resolution remarks posted yet.";
+
+          const sevBadge = document.getElementById("res-severity");
+          sevBadge.className = "badge " + severityClass(data.severity);
+          sevBadge.textContent = data.severity || "Unspecified";
+
+          const statusBadge = document.getElementById("res-status");
+          statusBadge.className = "badge " + statusClass(data.status);
+          statusBadge.textContent = data.status || "Reported";
+
+          const activeIdx = statusOrder.indexOf(data.status);
+          document.querySelectorAll("#res-stepper .step-item").forEach((step, idx) => {
+            step.classList.remove("done", "current", "resolved");
+            if (data.status === "Resolved / Closed") {
+              step.classList.add("done", "resolved");
+            } else if (idx < activeIdx) {
+              step.classList.add("done");
+            } else if (idx === activeIdx) {
+              step.classList.add("current");
+            }
+          });
+
+          const histList = document.getElementById("res-history");
+          histList.textContent = "";
+          (data.history || []).forEach((h) => {
+            const li = document.createElement("li");
+            const strong = document.createElement("strong");
+            strong.textContent = h.new_status;
+            li.appendChild(strong);
+            li.appendChild(document.createTextNode(" — " + (h.assigned_authority || "Unassigned")));
+            if (h.remarks) {
+              const p = document.createElement("div");
+              p.textContent = h.remarks;
+              li.appendChild(p);
+            }
+            const meta = document.createElement("div");
+            meta.className = "timeline-meta";
+            meta.textContent = h.changed_at_ist + " · by " + h.updated_by;
+            li.appendChild(meta);
+            histList.appendChild(li);
+          });
+
+          resultBox.hidden = false;
+        } catch (_err) {
+          errAlert.textContent = "Unable to contact the tracking server. Please retry.";
+          errAlert.hidden = false;
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = origLabel;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

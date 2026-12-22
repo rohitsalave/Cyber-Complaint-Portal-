@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="csrf-token" content="{{ csrf_token() }}" />
+  <meta name="description" content="Executive Cyber Cell Command Dashboard for The Officer in Charge featuring pie and bar analytics charts, full admin triage controls, and organization directory." />
+  <title>Executive Command Dashboard — The Officer in Charge</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("cybercell_theme") || "light";
+        document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="{{ url_for('authority_dashboard') }}" class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="m9 12 2 2 4-4"></path>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">Cyber Cell Portal</span>
+          <span class="brand-sub">{{ user['role_name'] }} &middot; HQ Command</span>
+        </span>
+      </a>
+      <div class="topbar-actions">
+        <span class="session-pill active" id="session-timer" data-duration="{{ session_duration_seconds }}" title="Idle timer starts only when inactive">
+          <span id="session-timer-prefix">Active</span> &middot; <span id="session-timer-text">Timer Paused</span>
+        </span>
+        <a href="{{ url_for('admin_panel') }}" class="btn btn-secondary btn-sm">Triage View</a>
+        <a href="{{ url_for('manage_users') }}" class="btn btn-secondary btn-sm">Manage Roles</a>
+        <a href="{{ url_for('email_outbox') }}" class="btn btn-secondary btn-sm">Email Log</a>
+        <span class="user-pill">
+          <strong>{{ user['full_name'] }}</strong>
+          <span class="role-tag {{ user['role'] }}">{{ user['role_name'] }}</span>
+        </span>
+        <a href="{{ url_for('logout') }}" id="auth-logout-btn" class="btn btn-ghost btn-sm">Sign Out</a>
+        <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Toggle day or night mode">
+          <span id="theme-toggle-icon" aria-hidden="true">&#9790;</span>
+          <span id="theme-toggle-label">Night Mode</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flash-stack" role="status" aria-live="polite">
+          {% for category, message in messages %}
+            <div class="alert alert-{{ category }}">
+              <span>{{ message }}</span>
+              <button type="button" class="alert-close" aria-label="Dismiss message" onclick="this.parentElement.remove()">&times;</button>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    <div class="page-header">
+      <div>
+        <h1>Executive Command Dashboard</h1>
+        <p>Full organizational oversight for <strong>The Officer in Charge</strong> &mdash; live analytics, pie &amp; bar charts, agency directory, and complete administrative control over every complaint.</p>
+      </div>
+      <div class="header-actions">
+        <a href="{{ url_for('admin_csv_report') }}" id="export-csv-btn" class="btn btn-secondary btn-sm">Export Filtered CSV</a>
+        <a href="{{ url_for('admin_summary_report') }}" id="summary-report-btn" class="btn btn-primary btn-sm" target="_blank" rel="noopener">Summary Audit Report</a>
+      </div>
+    </div>
+
+    <!-- Executive KPI Strip -->
+    <section class="metrics-row" aria-label="Executive key performance metrics">
+      <div class="metric-card">
+        <div class="metric-label">Total Complaints</div>
+        <div class="metric-value">{{ analytics.total }}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Unassigned</div>
+        <div class="metric-value">{{ analytics.unassigned }}</div>
+      </div>
+      <div class="metric-card active">
+        <div class="metric-label">Active / Escalated</div>
+        <div class="metric-value">{{ analytics.active }}</div>
+      </div>
+      <div class="metric-card resolved">
+        <div class="metric-label">Resolved Rate</div>
+        <div class="metric-value">{{ analytics.resolution_rate }}%</div>
+      </div>
+      <div class="metric-card critical">
+        <div class="metric-label">Critical Severity</div>
+        <div class="metric-value">{{ analytics.critical }}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Registered Citizens</div>
+        <div class="metric-value">{{ analytics.user_total }}</div>
+      </div>
+    </section>
+
+    <!-- Visual Analytics: Pie/Doughnut & Bar Graphs -->
+    <section class="analytics-grid" aria-label="Complaint analytics charts">
+      <div class="chart-card">
+        <div>
+          <h3>Cases by Status (Pie Chart)</h3>
+          <p>Distribution across investigation workflow stages.</p>
+        </div>
+        <div class="pie-layout">
+          <div class="pie-canvas-wrap">
+            <canvas id="status-pie-canvas" width="392" height="392" style="width:196px;height:196px;" aria-label="Pie chart of cases by status"></canvas>
+          </div>
+          <ul class="chart-legend" id="status-pie-legend"></ul>
+        </div>
+      </div>
+
+      <div class="chart-card">
+        <div>
+          <h3>Cases by Severity (Pie Chart)</h3>
+          <p>Risk breakdown across Low, Medium, High, and Critical incidents.</p>
+        </div>
+        <div class="pie-layout">
+          <div class="pie-canvas-wrap">
+            <canvas id="severity-pie-canvas" width="392" height="392" style="width:196px;height:196px;" aria-label="Pie chart of cases by severity"></canvas>
+          </div>
+          <ul class="chart-legend" id="severity-pie-legend"></ul>
+        </div>
+      </div>
+
+      <div class="chart-card">
+        <div>
+          <h3>Cases by Category (Bar Chart)</h3>
+          <p>Top reported cybercrime types across the organization.</p>
+        </div>
+        <div class="bar-chart-list" id="category-bar-chart"></div>
+      </div>
+
+      <div class="chart-card">
+        <div>
+          <h3>Workload by Authority / Firm (Bar Chart)</h3>
+          <p>Assigned distribution across Cyber Police, I4C, CERT-In &amp; external teams.</p>
+        </div>
+        <div class="bar-chart-list" id="authority-bar-chart"></div>
+      </div>
+
+      <div class="chart-card" style="grid-column: 1 / -1;">
+        <div>
+          <h3>Complaint Intake Timeline (IST Dates &mdash; Bar Chart)</h3>
+          <p>Daily volume of registered cybercrime complaints by filing date in Indian Standard Time.</p>
+        </div>
+        <div class="chart-canvas-box">
+          <canvas id="timeline-bar-canvas" style="width:100%;height:210px;" aria-label="Bar chart of complaints by IST date"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- All Complaints Management Queue (All Admin Rights) -->
+    <section class="panel" style="margin-bottom: 24px;" aria-labelledby="queue-heading">
+      <div class="panel-header">
+        <div>
+          <h2 id="queue-heading">Command Complaint Queue (Full Admin Rights)</h2>
+          <p>Search, filter by IST dates, reassign any high authority, update statuses, or print official reports.</p>
+        </div>
+        <span class="filter-count" id="visible-count">{{ cases|length }} of {{ cases|length }} shown</span>
+      </div>
+
+      <div class="toolbar">
+        <div class="toolbar-field">
+          <label for="case-search">Search</label>
+          <input type="text" id="case-search" placeholder="Tracking ID, Mobile, Category, or IOC..." />
+        </div>
+        <div class="toolbar-field">
+          <label for="filter-category">Category</label>
+          <select id="filter-category">
+            <option value="">All Categories</option>
+            {% for cat in categories %}
+              <option value="{{ cat|lower }}">{{ cat }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="toolbar-field">
+          <label for="filter-status">Status</label>
+          <select id="filter-status">
+            <option value="">All Statuses</option>
+            {% for st in statuses %}
+              <option value="{{ st|lower }}">{{ st }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="toolbar-field">
+          <label for="filter-from-date">From Date (IST)</label>
+          <input type="date" id="filter-from-date" />
+        </div>
+        <div class="toolbar-field">
+          <label for="filter-to-date">To Date (IST)</label>
+          <input type="date" id="filter-to-date" />
+        </div>
+        <button type="button" id="clear-filters-btn" class="btn btn-ghost btn-sm">Clear</button>
+      </div>
+
+      <div class="case-list" id="authority-case-list">
+        {% for case in cases %}
+          {% set sev_cls = 'badge-sev-' + case['severity']|lower %}
+          {% set st = case['status']|lower %}
+          {% if 'resolved' in st %}
+            {% set st_cls = 'badge-status-resolved' %}
+          {% elif 'escalated' in st %}
+            {% set st_cls = 'badge-status-escalated' %}
+          {% elif 'evidence' in st %}
+            {% set st_cls = 'badge-status-evidence-analysis' %}
+          {% elif 'investigation' in st %}
+            {% set st_cls = 'badge-status-under-investigation' %}
+          {% else %}
+            {% set st_cls = 'badge-status-reported' %}
+          {% endif %}
+
+          <article
+            class="case-item"
+            data-search="{{ (case['tracking_id'] ~ ' ' ~ case['complaint_id'] ~ ' ' ~ case['reporter_mobile'] ~ ' ' ~ case['reporter_name'] ~ ' ' ~ case['category'] ~ ' ' ~ (case['ioc_details'] or ''))|lower }}"
+            data-category="{{ (case['category'] or '')|lower }}"
+            data-status="{{ (case['status'] or '')|lower }}"
+            data-date="{{ case['created_date_ist'] }}"
+          >
+            <div class="case-item-top">
+              <div class="case-badges">
+                <span class="tracking-code">{{ case['tracking_id'] }}</span>
+                <span class="badge {{ sev_cls }}">{{ case['severity'] }}</span>
+                <span class="badge {{ st_cls }}">{{ case['status'] }}</span>
+              </div>
+              <div class="case-badges">
+                <span class="field-hint mono">{{ case['created_at_ist'] }}</span>
+                <a class="btn btn-secondary btn-xs" href="{{ url_for('complaint_report', complaint_id=case['complaint_id']) }}" target="_blank" rel="noopener">
+                  Official Report
+                </a>
+              </div>
+            </div>
+
+            <h3 class="case-title">{{ case['title'] }}</h3>
+
+            <div class="case-meta-strip">
+              <span>Reporter: <strong>{{ case['reporter_name'] }}</strong> (<span class="mono">{{ case['reporter_mobile'] }}</span>)</span>
+              <span>Category: <strong>{{ case['category'] }}</strong></span>
+              <span>Incident: <strong class="mono">{{ case['incident_date_ist'] }}</strong></span>
+              <span>Updates: <strong>{{ case['update_email'] }}</strong></span>
+            </div>
+
+            <p class="case-desc">{{ case['description'] }}</p>
+
+            <div class="case-actions-row">
+              {% if case['ioc_details'] %}
+                <span class="ioc-tag">IOC: {{ case['ioc_details'] }}</span>
+              {% endif %}
+              {% if case['attachment_id'] %}
+                <a class="evidence-link" href="{{ url_for('download_attachment', attachment_id=case['attachment_id']) }}">
+                  Evidence: {{ case['attachment_name'] }} ({{ "%.2f"|format(case['attachment_size'] / 1024) }} KB)
+                </a>
+              {% endif %}
+            </div>
+
+            <form class="triage-form" action="{{ url_for('admin_update_case', complaint_pk=case['id']) }}" method="POST" novalidate>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+              <input type="hidden" name="return_to" value="authority" />
+
+              <div class="form-group">
+                <label for="oic-auth-{{ case['id'] }}">Assign High Authority / Firm</label>
+                <select id="oic-auth-{{ case['id'] }}" name="assigned_authority">
+                  {% for group_label, options in authority_groups %}
+                    <optgroup label="{{ group_label }}">
+                      {% for opt in options %}
+                        <option value="{{ opt }}" {% if opt == case['assigned_authority'] %}selected{% endif %}>{{ opt }}</option>
+                      {% endfor %}
+                    </optgroup>
+                  {% endfor %}
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="oic-status-{{ case['id'] }}">Case Status</label>
+                <select id="oic-status-{{ case['id'] }}" name="status">
+                  {% for s in statuses %}
+                    <option value="{{ s }}" {% if s == case['status'] %}selected{% endif %}>{{ s }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="oic-note-{{ case['id'] }}">Directive / Ref Note</label>
+                <input
+                  type="text"
+                  id="oic-note-{{ case['id'] }}"
+                  name="assigned_officer_note"
+                  value="{{ case['assigned_officer_note'] }}"
+                  placeholder="Optional reference code"
+                />
+                <div class="field-feedback" data-for="oic-note-{{ case['id'] }}"></div>
+              </div>
+
+              <div class="form-group triage-remarks">
+                <label for="oic-res-{{ case['id'] }}">Officer in Charge Remarks</label>
+                <textarea
+                  id="oic-res-{{ case['id'] }}"
+                  name="resolution"
+                  placeholder="Add directive, escalation order, or closure remarks..."
+                >{{ case['resolution'] }}</textarea>
+                <div class="field-feedback" data-for="oic-res-{{ case['id'] }}"></div>
+              </div>
+
+              <div class="triage-submit">
+                <button type="submit" class="btn btn-primary">Save Directive &amp; Notify</button>
+              </div>
+            </form>
+
+            {% set case_hist = histories.get(case['id'], []) %}
+            {% if case_hist %}
+              <details class="history-toggle">
+                <summary>Audit Trail &amp; Email Log ({{ case_hist|length }})</summary>
+                <ul class="timeline">
+                  {% for h in case_hist %}
+                    <li>
+                      <strong>{{ h['new_status'] }}</strong> &mdash; {{ h['assigned_authority'] }}
+                      {% if h['remarks'] %}<div>{{ h['remarks'] }}</div>{% endif %}
+                      <div class="timeline-meta">{{ h['changed_at_ist'] }} &middot; by {{ h['updated_by'] }} &middot; {{ h['notification_status'] }}</div>
+                    </li>
+                  {% endfor %}
+                </ul>
+              </details>
+            {% endif %}
+          </article>
+        {% endfor %}
+      </div>
+
+      <div class="empty-state" id="no-filter-matches" hidden>
+        <h3>No matching complaints</h3>
+        <p>Adjust your search text, filters, or IST date range.</p>
+      </div>
+    </section>
+
+    <!-- Organization User & Authority Directory -->
+    <section class="panel" aria-labelledby="dir-heading">
+      <div class="panel-header">
+        <div>
+          <h2 id="dir-heading">Organization Directory (Roles Table Linked)</h2>
+          <p>Super Admin (1 only), Higher Authority, Admin Officers &amp; Citizen Users.</p>
+        </div>
+        <div class="header-actions">
+          <span class="filter-count">{{ directory|length }} accounts</span>
+          <a href="{{ url_for('manage_users') }}" class="btn btn-primary btn-xs">Manage Roles &amp; Add Admin</a>
+        </div>
+      </div>
+      <div class="directory-wrap">
+        <table class="directory-table">
+          <thead>
+            <tr>
+              <th>Role</th>
+              <th>Full Name</th>
+              <th>Phone Unique ID</th>
+              <th>Email</th>
+              <th>Complaints Filed</th>
+              <th>Registered (IST)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for u in directory %}
+              <tr>
+                <td><span class="role-tag {{ u['role_key'] }}">{{ u['role_name'] }}</span></td>
+                <td><strong>{{ u['full_name'] }}</strong></td>
+                <td class="mono">{{ u['mobile_number'] }}</td>
+                <td>{{ u['email'] or '—' }}</td>
+                <td class="mono">{{ u['case_count'] }}</td>
+                <td class="mono">{{ u['created_at_ist'] }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>Cybercrime Reporting &amp; Case Management Portal &middot; Executive HQ</span>
+    <span class="mono">IST: {{ current_ist_time }}</span>
+  </footer>
+
+  <script id="analytics-payload" type="application/json">{{ analytics.charts | tojson }}</script>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <script>
+    (function () {
+      const CP = window.CyberPortal;
+      const chartData = JSON.parse(document.getElementById("analytics-payload").textContent);
+
+      const STATUS_COLORS = {
+        "Reported": "#64748b",
+        "Under Investigation": "#0ea5e9",
+        "Evidence Analysis": "#eab308",
+        "Escalated to External Agency": "#f97316",
+        "Resolved / Closed": "#10b981",
+      };
+
+      const SEVERITY_COLORS = {
+        "Low": "#10b981",
+        "Medium": "#eab308",
+        "High": "#f97316",
+        "Critical": "#ef4444",
+      };
+
+      const PALETTE = ["#0ea5e9", "#10b981", "#f59e0b", "#f97316", "#ef4444", "#06b6d4", "#6366f1", "#64748b"];
+
+      function themeColors() {
+        const cs = getComputedStyle(document.documentElement);
+        return {
+          textPrimary: cs.getPropertyValue("--text-primary").trim() || "#142235",
+          textMuted: cs.getPropertyValue("--text-muted").trim() || "#687c94",
+          border: cs.getPropertyValue("--border-subtle").trim() || "#dbe4ef",
+          surface: cs.getPropertyValue("--bg-surface").trim() || "#ffffff",
+          accent: cs.getPropertyValue("--accent").trim() || "#0c728f",
+        };
+      }
+
+      function drawPieChart(canvasId, legendId, items, colorMap, centerLabel) {
+        const canvas = document.getElementById(canvasId);
+        const legend = document.getElementById(legendId);
+        if (!canvas || !legend) return;
+
+        const ctx = canvas.getContext("2d");
+        const tc = themeColors();
+        const W = canvas.width;
+        const H = canvas.height;
+        const cx = W / 2;
+        const cy = H / 2;
+        const outerR = Math.min(W, H) * 0.44;
+        const innerR = outerR * 0.56;
+
+        ctx.clearRect(0, 0, W, H);
+        legend.textContent = "";
+
+        const total = items.reduce((acc, it) => acc + it.value, 0);
+        if (!total) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+          ctx.fillStyle = tc.border;
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+          ctx.fillStyle = tc.surface;
+          ctx.fill();
+          return;
+        }
+
+        let start = -Math.PI / 2;
+        items.forEach((it, idx) => {
+          const slice = (it.value / total) * Math.PI * 2;
+          const color = (colorMap && colorMap[it.label]) || PALETTE[idx % PALETTE.length];
+
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.arc(cx, cy, outerR, start, start + slice);
+          ctx.closePath();
+          ctx.fillStyle = color;
+          ctx.fill();
+
+          ctx.strokeStyle = tc.surface;
+          ctx.lineWidth = 4;
+          ctx.stroke();
+
+          start += slice;
+
+          const li = document.createElement("li");
+          li.className = "legend-item";
+          const left = document.createElement("span");
+          left.className = "legend-left";
+          const sw = document.createElement("span");
+          sw.className = "legend-swatch";
+          sw.style.backgroundColor = color;
+          const name = document.createElement("span");
+          name.textContent = it.label;
+          left.appendChild(sw);
+          left.appendChild(name);
+
+          const val = document.createElement("span");
+          val.className = "legend-val";
+          const pct = Math.round((it.value / total) * 100);
+          val.textContent = it.value + " (" + pct + "%)";
+
+          li.appendChild(left);
+          li.appendChild(val);
+          legend.appendChild(li);
+        });
+
+        // Inner cutout for crisp doughnut look
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+        ctx.fillStyle = tc.surface;
+        ctx.fill();
+
+        ctx.fillStyle = tc.textPrimary;
+        ctx.font = "700 48px JetBrains Mono, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(String(total), cx, cy - 10);
+
+        ctx.fillStyle = tc.textMuted;
+        ctx.font = "600 20px Inter, sans-serif";
+        ctx.fillText(centerLabel, cx, cy + 32);
+      }
+
+      function drawHorizontalBars(containerId, items, offset) {
+        const box = document.getElementById(containerId);
+        if (!box) return;
+        box.textContent = "";
+        if (!items.length) {
+          const empty = document.createElement("div");
+          empty.className = "field-hint";
+          empty.textContent = "No data available yet.";
+          box.appendChild(empty);
+          return;
+        }
+        const maxVal = Math.max(...items.map((i) => i.value), 1);
+        items.forEach((it, idx) => {
+          const row = document.createElement("div");
+          row.className = "bar-row";
+
+          const meta = document.createElement("div");
+          meta.className = "bar-row-meta";
+          const lbl = document.createElement("span");
+          lbl.textContent = it.label;
+          const cnt = document.createElement("strong");
+          cnt.className = "mono";
+          cnt.textContent = String(it.value);
+          meta.appendChild(lbl);
+          meta.appendChild(cnt);
+
+          const track = document.createElement("div");
+          track.className = "bar-track";
+          const fill = document.createElement("div");
+          fill.className = "bar-fill";
+          fill.style.width = Math.max(8, Math.round((it.value / maxVal) * 100)) + "%";
+          fill.style.backgroundColor = PALETTE[(idx + (offset || 0)) % PALETTE.length];
+          track.appendChild(fill);
+
+          row.appendChild(meta);
+          row.appendChild(track);
+          box.appendChild(row);
+        });
+      }
+
+      function drawTimelineBars() {
+        const canvas = document.getElementById("timeline-bar-canvas");
+        if (!canvas) return;
+        const rect = canvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        const cssW = Math.max(300, Math.floor(rect.width || 800));
+        const cssH = 210;
+        canvas.width = cssW * dpr;
+        canvas.height = cssH * dpr;
+        const ctx = canvas.getContext("2d");
+        ctx.scale(dpr, dpr);
+
+        const tc = themeColors();
+        const items = chartData.timeline || [];
+        ctx.clearRect(0, 0, cssW, cssH);
+
+        if (!items.length) {
+          ctx.fillStyle = tc.textMuted;
+          ctx.font = "13px Inter, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("No complaints filed yet.", cssW / 2, cssH / 2);
+          return;
+        }
+
+        const padL = 36, padR = 18, padT = 22, padB = 34;
+        const chartW = cssW - padL - padR;
+        const chartH = cssH - padT - padB;
+        const maxVal = Math.max(...items.map((i) => i.value), 1);
+
+        // Baseline & horizontal grid
+        ctx.strokeStyle = tc.border;
+        ctx.lineWidth = 1;
+        for (let step = 0; step <= maxVal; step++) {
+          const y = padT + chartH - (step / maxVal) * chartH;
+          ctx.beginPath();
+          ctx.moveTo(padL, y);
+          ctx.lineTo(cssW - padR, y);
+          ctx.stroke();
+
+          ctx.fillStyle = tc.textMuted;
+          ctx.font = "11px JetBrains Mono, monospace";
+          ctx.textAlign = "right";
+          ctx.textBaseline = "middle";
+          ctx.fillText(String(step), padL - 8, y);
+        }
+
+        const slotW = chartW / items.length;
+        const barW = Math.min(48, Math.max(14, slotW * 0.56));
+
+        items.forEach((it, idx) => {
+          const barH = (it.value / maxVal) * chartH;
+          const x = padL + idx * slotW + (slotW - barW) / 2;
+          const y = padT + chartH - barH;
+
+          ctx.fillStyle = tc.accent;
+          ctx.beginPath();
+          ctx.roundRect ? ctx.roundRect(x, y, barW, barH, [5, 5, 0, 0]) : ctx.rect(x, y, barW, barH);
+          ctx.fill();
+
+          ctx.fillStyle = tc.textPrimary;
+          ctx.font = "600 11px JetBrains Mono, monospace";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(String(it.value), x + barW / 2, y - 4);
+
+          // Format YYYY-MM-DD -> DD-MM
+          const p = it.label.split("-");
+          const shortDate = p.length === 3 ? p[2] + "-" + p[1] : it.label;
+          ctx.fillStyle = tc.textMuted;
+          ctx.font = "11px JetBrains Mono, monospace";
+          ctx.textBaseline = "top";
+          ctx.fillText(shortDate, x + barW / 2, padT + chartH + 8);
+        });
+      }
+
+      function renderAllCharts() {
+        drawPieChart("status-pie-canvas", "status-pie-legend", chartData.status || [], STATUS_COLORS, "Cases");
+        drawPieChart("severity-pie-canvas", "severity-pie-legend", chartData.severity || [], SEVERITY_COLORS, "Total");
+        drawHorizontalBars("category-bar-chart", chartData.category || [], 0);
+        drawHorizontalBars("authority-bar-chart", chartData.authority || [], 2);
+        drawTimelineBars();
+      }
+
+      renderAllCharts();
+      window.addEventListener("cybercell:theme-change", renderAllCharts);
+      window.addEventListener("resize", drawTimelineBars);
+
+      // Search & Date Range Filtering
+      const searchEl = document.getElementById("case-search");
+      const catEl = document.getElementById("filter-category");
+      const statusEl = document.getElementById("filter-status");
+      const fromEl = document.getElementById("filter-from-date");
+      const toEl = document.getElementById("filter-to-date");
+      const clearBtn = document.getElementById("clear-filters-btn");
+      const csvBtn = document.getElementById("export-csv-btn");
+      const sumBtn = document.getElementById("summary-report-btn");
+      const items = Array.from(document.querySelectorAll("#authority-case-list .case-item"));
+      const countEl = document.getElementById("visible-count");
+      const noMatchesEl = document.getElementById("no-filter-matches");
+
+      function updateExportLinks() {
+        const params = new URLSearchParams();
+        if (searchEl.value.trim()) params.set("q", searchEl.value.trim());
+        if (catEl.value) params.set("category", catEl.value);
+        if (statusEl.value) params.set("status", statusEl.value);
+        if (fromEl.value) params.set("from_date", fromEl.value);
+        if (toEl.value) params.set("to_date", toEl.value);
+        const qs = params.toString();
+        csvBtn.href = "/admin/report.csv" + (qs ? "?" + qs : "");
+        sumBtn.href = "/admin/report/summary" + (qs ? "?" + qs : "");
+      }
+
+      function applyFilters() {
+        const q = (searchEl.value || "").trim().toLowerCase();
+        const cat = (catEl.value || "").trim().toLowerCase();
+        const st = (statusEl.value || "").trim().toLowerCase();
+        const fromD = fromEl.value || "";
+        const toD = toEl.value || "";
+
+        let shown = 0;
+        items.forEach((item) => {
+          const ok =
+            (!q || (item.dataset.search || "").includes(q)) &&
+            (!cat || (item.dataset.category || "") === cat) &&
+            (!st || (item.dataset.status || "") === st) &&
+            (!fromD || (item.dataset.date || "") >= fromD) &&
+            (!toD || (item.dataset.date || "") <= toD);
+          item.hidden = !ok;
+          if (ok) shown += 1;
+        });
+
+        countEl.textContent = shown + " of " + items.length + " shown";
+        noMatchesEl.hidden = !(items.length > 0 && shown === 0);
+        updateExportLinks();
+      }
+
+      [searchEl, catEl, statusEl, fromEl, toEl].forEach((el) => {
+        el.addEventListener("input", applyFilters);
+        el.addEventListener("change", applyFilters);
+      });
+
+      clearBtn.addEventListener("click", () => {
+        searchEl.value = "";
+        catEl.value = "";
+        statusEl.value = "";
+        fromEl.value = "";
+        toEl.value = "";
+        applyFilters();
+      });
+
+      // Inline XSS / script blocking on officer directive forms
+      document.querySelectorAll(".triage-form").forEach((form) => {
+        const noteIn = form.querySelector('input[name="assigned_officer_note"]');
+        const resIn = form.querySelector('textarea[name="resolution"]');
+        noteIn.addEventListener("input", () => {
+          CP.setFieldState(noteIn, CP.validateSafeText(noteIn.value, "Reference", false, 0, 140));
+        });
+        resIn.addEventListener("input", () => {
+          CP.setFieldState(resIn, CP.validateSafeText(resIn.value, "Remarks", false, 0, 2000));
+        });
+        form.addEventListener("submit", (e) => {
+          const ok1 = CP.setFieldState(noteIn, CP.validateSafeText(noteIn.value, "Reference", false, 0, 140));
+          const ok2 = CP.setFieldState(resIn, CP.validateSafeText(resIn.value, "Remarks", false, 0, 2000));
+          if (!ok1 || !ok2) e.preventDefault();
+        });
+      });
+
+      updateExportLinks();
+    })();
+  </script>
+</body>
+</html>

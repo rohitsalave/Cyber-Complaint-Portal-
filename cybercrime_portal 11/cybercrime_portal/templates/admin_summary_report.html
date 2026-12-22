@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Summary Audit Report — Cyber Cell Portal</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("cybercell_theme") || "light";
+        document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <div class="report-actions no-print">
+    <a href="{{ url_for('authority_dashboard' if user['role'] in ('authority', 'super_admin') else 'admin_panel') }}" class="btn btn-secondary btn-sm">&larr; Back to Dashboard</a>
+    <div class="header-actions">
+      <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Toggle day or night mode">
+        <span id="theme-toggle-icon" aria-hidden="true">&#9790;</span>
+        <span id="theme-toggle-label">Night Mode</span>
+      </button>
+      <button type="button" id="print-summary-btn" class="btn btn-primary btn-sm">Print / Save as PDF</button>
+    </div>
+  </div>
+
+  <article class="report-sheet">
+    <div class="report-header">
+      <div>
+        <h1>Cyber Cell Summary &amp; Audit Report</h1>
+        <div class="field-hint">
+          Prepared by: <strong>{{ user['full_name'] }}</strong> ({{ user['role_name'] }}) &middot;
+          Records included: <strong>{{ cases|length }}</strong>
+          {% if filters.from_date or filters.to_date %}
+            &middot; IST Range: <span class="mono">{{ filters.from_date or 'Start' }}</span> to <span class="mono">{{ filters.to_date or 'Today' }}</span>
+          {% endif %}
+        </div>
+      </div>
+      <div style="text-align: right;">
+        <div class="mono" style="font-size: 12px; color: var(--text-muted);">Generated (IST)</div>
+        <div class="mono" style="font-size: 13px; font-weight: 600;">{{ generated_at_ist }}</div>
+      </div>
+    </div>
+
+    <section class="report-section">
+      <h2>Breakdown Summary</h2>
+      <div class="meta-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+        <div>
+          <table class="report-table">
+            <thead><tr><th>Category</th><th>Count</th></tr></thead>
+            <tbody>
+              {% for name, cnt in by_category %}
+                <tr><td>{{ name }}</td><td class="mono">{{ cnt }}</td></tr>
+              {% else %}
+                <tr><td colspan="2">No records</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <table class="report-table">
+            <thead><tr><th>Status</th><th>Count</th></tr></thead>
+            <tbody>
+              {% for name, cnt in by_status %}
+                <tr><td>{{ name }}</td><td class="mono">{{ cnt }}</td></tr>
+              {% else %}
+                <tr><td colspan="2">No records</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <table class="report-table">
+            <thead><tr><th>Assigned Authority</th><th>Count</th></tr></thead>
+            <tbody>
+              {% for name, cnt in by_authority %}
+                <tr><td>{{ name }}</td><td class="mono">{{ cnt }}</td></tr>
+              {% else %}
+                <tr><td colspan="2">No records</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="report-section" style="margin-bottom: 0;">
+      <h2>Complaint Register</h2>
+      <table class="report-table">
+        <thead>
+          <tr>
+            <th>Tracking ID</th>
+            <th>Reporter (Phone)</th>
+            <th>Category / Severity</th>
+            <th>Status</th>
+            <th>Assigned Authority</th>
+            <th>Filed (IST)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in cases %}
+            <tr>
+              <td class="mono">{{ c['tracking_id'] }}</td>
+              <td>{{ c['reporter_name'] }}<br><span class="mono">{{ c['reporter_mobile'] }}</span></td>
+              <td>{{ c['category'] }}<br><strong>{{ c['severity'] }}</strong></td>
+              <td>{{ c['status'] }}</td>
+              <td>{{ c['assigned_authority'] }}</td>
+              <td class="mono">{{ c['created_at_ist'] }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="6">No complaints match the selected filters.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  </article>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <script>
+    document.getElementById("print-summary-btn").addEventListener("click", () => window.print());
+  </script>
+</body>
+</html>

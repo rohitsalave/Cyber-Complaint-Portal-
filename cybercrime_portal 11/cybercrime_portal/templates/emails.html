@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="csrf-token" content="{{ csrf_token() }}" />
+  <title>Email Dispatch Log &amp; SMTP — Cyber Cell Portal</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("cybercell_theme") || "light";
+        document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="{{ url_for('authority_dashboard' if user['role'] in ('authority', 'super_admin') else 'admin_panel') }}" class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="m9 12 2 2 4-4"></path>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">Cyber Cell Portal</span>
+          <span class="brand-sub">Email Dispatch &amp; Outbox</span>
+        </span>
+      </a>
+      <div class="topbar-actions">
+        <span class="session-pill active" id="session-timer" data-duration="{{ session_duration_seconds }}">
+          <span id="session-timer-prefix">Active</span> &middot; <span id="session-timer-text">Timer Paused</span>
+        </span>
+        {% if user['role'] in ('authority', 'super_admin') %}
+          <a href="{{ url_for('authority_dashboard') }}" class="btn btn-secondary btn-sm">Executive Graphs</a>
+        {% endif %}
+        <a href="{{ url_for('admin_panel') }}" class="btn btn-secondary btn-sm">Triage Console</a>
+        <a href="{{ url_for('manage_users') }}" class="btn btn-secondary btn-sm">Manage Roles</a>
+        <span class="user-pill">
+          <strong>{{ user['full_name'] }}</strong>
+          <span class="role-tag {{ user['role'] }}">{{ user['role_name'] }}</span>
+        </span>
+        <a href="{{ url_for('logout') }}" class="btn btn-ghost btn-sm">Sign Out</a>
+        <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Toggle day or night mode">
+          <span id="theme-toggle-icon" aria-hidden="true">&#9790;</span>
+          <span id="theme-toggle-label">Night Mode</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flash-stack" role="status" aria-live="polite">
+          {% for category, message in messages %}
+            <div class="alert alert-{{ category }}">
+              <span>{{ message }}</span>
+              <button type="button" class="alert-close" aria-label="Dismiss message" onclick="this.parentElement.remove()">&times;</button>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    <div class="page-header">
+      <div>
+        <h1>Email Notification Outbox &amp; SMTP</h1>
+        <p>
+          Active mode:
+          <strong>
+            {% if smtp_active_host %}
+              Live SMTP ({{ smtp_active_host }}, via {{ smtp_active_source }})
+            {% else %}
+              Local .eml Outbox (every case update email is generated and saved in <span class="mono">outbox/</span>)
+            {% endif %}
+          </strong>
+        </p>
+      </div>
+    </div>
+
+    {% if user['role'] == 'super_admin' %}
+      <section class="panel" style="margin-bottom: 24px;" aria-labelledby="smtp-heading">
+        <div class="panel-header">
+          <div>
+            <h2 id="smtp-heading">Live SMTP Server Configuration (Super Admin Only)</h2>
+            <p>Connect Gmail (App Password), Outlook, or your organization SMTP server to deliver emails straight to citizen inboxes.</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <form action="{{ url_for('save_smtp_config') }}" method="POST" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <div class="smtp-grid">
+              <div class="form-group" style="margin-bottom:0;">
+                <label for="smtp_host">SMTP Host</label>
+                <input type="text" id="smtp_host" name="smtp_host" value="{{ smtp_row['smtp_host'] if smtp_row else '' }}" placeholder="smtp.gmail.com" />
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label for="smtp_port">Port</label>
+                <input type="text" id="smtp_port" name="smtp_port" value="{{ smtp_row['smtp_port'] if smtp_row else '587' }}" placeholder="587" />
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label for="smtp_user">SMTP Username</label>
+                <input type="text" id="smtp_user" name="smtp_user" value="{{ smtp_row['smtp_user'] if smtp_row else '' }}" placeholder="you@gmail.com" />
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label for="smtp_pass">App Password</label>
+                <input type="password" id="smtp_pass" name="smtp_pass" placeholder="Leave blank to keep saved" />
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label for="smtp_from">Sender From Email</label>
+                <input type="text" id="smtp_from" name="smtp_from" value="{{ smtp_row['smtp_from'] if smtp_row else '' }}" placeholder="noreply@cybercell.gov.in" />
+              </div>
+            </div>
+            <div style="display:flex; gap:12px; align-items:center; margin-top:14px; flex-wrap:wrap;">
+              <button type="submit" class="btn btn-primary btn-sm">Save SMTP Settings</button>
+              <span class="field-hint">For Gmail, use port <span class="mono">587</span> with a 16-character Google App Password (or set <span class="mono">SMTP_*</span> env vars).</span>
+            </div>
+          </form>
+
+          <form action="{{ url_for('send_test_email') }}" method="POST" novalidate style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border-subtle); display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <input type="text" name="test_email" placeholder="recipient@example.com" style="max-width:300px;" />
+            <button type="submit" class="btn btn-secondary btn-sm">Send Test Email</button>
+          </form>
+        </div>
+      </section>
+    {% endif %}
+
+    <section class="panel" aria-labelledby="outbox-heading">
+      <div class="panel-header">
+        <div>
+          <h2 id="outbox-heading">Sent / Outbox Notification Log</h2>
+          <p>Every complaint submission, status update, authority escalation, role change, and new admin account email.</p>
+        </div>
+        <span class="filter-count">{{ logs|length }} emails</span>
+      </div>
+
+      {% if logs %}
+        <div class="case-list">
+          {% for log in logs %}
+            <article class="case-item">
+              <div class="case-item-top">
+                <div class="case-badges">
+                  {% if log['tracking_id'] %}
+                    <span class="tracking-code">{{ log['tracking_id'] }}</span>
+                  {% endif %}
+                  <span class="badge {% if log['delivery_status'].startswith('Sent via SMTP') %}badge-sev-low{% elif log['delivery_status'].startswith('SMTP Error') %}badge-sev-critical{% else %}badge-status-under-investigation{% endif %}">
+                    {{ log['delivery_status'] }}
+                  </span>
+                </div>
+                <span class="field-hint mono">{{ log['sent_at_ist'] }}</span>
+              </div>
+
+              <h3 class="case-title">{{ log['subject'] }}</h3>
+              <div class="case-meta-strip">
+                <span>To: <strong>{{ log['recipient_email'] }}</strong></span>
+                <span>From: <strong class="mono">{{ log['sender_email'] }}</strong></span>
+                {% if log['eml_file'] %}
+                  <a class="evidence-link" href="{{ url_for('download_eml', filename=log['eml_file']) }}">Download .eml ({{ log['eml_file'] }})</a>
+                {% endif %}
+              </div>
+              <div class="eml-body-preview">{{ log['body_text'] }}</div>
+            </article>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="empty-state">
+          <h3>No emails logged yet</h3>
+          <p>Submit or update a complaint to see email notifications appear here.</p>
+        </div>
+      {% endif %}
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>Cybercrime Reporting &amp; Case Management Portal</span>
+    <span class="mono">IST: {{ current_ist_time }}</span>
+  </footer>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
