@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="csrf-token" content="{{ csrf_token() }}" />
+  <title>Role Management &amp; Add Admin — Cyber Cell Portal</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("cybercell_theme") || "light";
+        document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="{{ url_for('authority_dashboard' if user['role'] in ('authority', 'super_admin') else 'admin_panel') }}" class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="m9 12 2 2 4-4"></path>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">Cyber Cell Portal</span>
+          <span class="brand-sub">Roles &amp; Admin Management</span>
+        </span>
+      </a>
+      <div class="topbar-actions">
+        <span class="session-pill active" id="session-timer" data-duration="{{ session_duration_seconds }}">
+          <span id="session-timer-prefix">Active</span> &middot; <span id="session-timer-text">Timer Paused</span>
+        </span>
+        {% if user['role'] in ('authority', 'super_admin') %}
+          <a href="{{ url_for('authority_dashboard') }}" class="btn btn-secondary btn-sm">Executive Graphs</a>
+        {% endif %}
+        <a href="{{ url_for('admin_panel') }}" class="btn btn-secondary btn-sm">Triage Console</a>
+        <a href="{{ url_for('email_outbox') }}" class="btn btn-secondary btn-sm">Email Log</a>
+        <span class="user-pill">
+          <strong>{{ user['full_name'] }}</strong>
+          <span class="role-tag {{ user['role'] }}">{{ user['role_name'] }}</span>
+        </span>
+        <a href="{{ url_for('logout') }}" class="btn btn-ghost btn-sm">Sign Out</a>
+        <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Toggle day or night mode">
+          <span id="theme-toggle-icon" aria-hidden="true">&#9790;</span>
+          <span id="theme-toggle-label">Night Mode</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flash-stack" role="status" aria-live="polite">
+          {% for category, message in messages %}
+            <div class="alert alert-{{ category }}">
+              <span>{{ message }}</span>
+              <button type="button" class="alert-close" aria-label="Dismiss message" onclick="this.parentElement.remove()">&times;</button>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    <div class="page-header">
+      <div>
+        <h1>Role Governance &amp; Admin Officer Management</h1>
+        <p>Promote citizens to <strong>Admin Officer</strong> or <strong>Higher Authority</strong>, or add new staff accounts. The system strictly permits <strong>only ONE Super Admin</strong> (enforced by database trigger).</p>
+      </div>
+    </div>
+
+    <!-- Roles Lookup Table Summary -->
+    <section class="metrics-row" aria-label="Database roles table">
+      {% for r in roles %}
+        <div class="metric-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <span class="role-tag {{ r['role_key'] }}">{{ r['role_name'] }}</span>
+            <span class="mono field-hint">Level {{ r['level'] }}</span>
+          </div>
+          <div style="font-size:12.5px; color:var(--text-secondary); line-height:1.45;">{{ r['description'] }}</div>
+        </div>
+      {% endfor %}
+    </section>
+
+    <div class="dashboard-grid">
+      <!-- Add New Admin Officer / Staff Form -->
+      <section class="panel" aria-labelledby="add-admin-heading">
+        <div class="panel-header">
+          <div>
+            <h2 id="add-admin-heading">Add New Admin Officer / User</h2>
+            <p>Assign Admin Officer, Higher Authority, or Citizen User. Super Admin cannot be duplicated.</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <form id="create-user-form" action="{{ url_for('create_staff_user') }}" method="POST" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+
+            <div class="form-group">
+              <label for="new_full_name">Full Name<span class="req-star">*</span></label>
+              <input
+                type="text"
+                id="new_full_name"
+                name="full_name"
+                maxlength="60"
+                value="{{ form_data.get('full_name', '') }}"
+                placeholder="e.g. SI Kavita Deshmukh"
+                class="{% if field_errors.get('new_full_name') %}is-invalid{% endif %}"
+              />
+              <div class="field-feedback {% if field_errors.get('new_full_name') %}is-invalid{% endif %}" data-for="new_full_name">{% if field_errors.get('new_full_name') %}&#10006; {{ field_errors.get('new_full_name') }}{% endif %}</div>
+            </div>
+
+            <div class="form-group">
+              <div class="label-row">
+                <label for="new_mobile_number">Phone Number (Login ID)<span class="req-star">*</span></label>
+                <span class="char-counter" id="new-mobile-counter">{{ form_data.get('mobile_number', '')|length }}/10</span>
+              </div>
+              <input
+                type="text"
+                id="new_mobile_number"
+                name="mobile_number"
+                maxlength="10"
+                inputmode="numeric"
+                value="{{ form_data.get('mobile_number', '') }}"
+                placeholder="10 digits starting with 6-9"
+                class="{% if field_errors.get('new_mobile_number') %}is-invalid{% endif %}"
+              />
+              <div class="field-feedback {% if field_errors.get('new_mobile_number') %}is-invalid{% endif %}" data-for="new_mobile_number">{% if field_errors.get('new_mobile_number') %}&#10006; {{ field_errors.get('new_mobile_number') }}{% endif %}</div>
+            </div>
+
+            <div class="form-group">
+              <label for="new_email">Official Email Address<span class="req-star">*</span></label>
+              <input
+                type="text"
+                id="new_email"
+                name="email"
+                value="{{ form_data.get('email', '') }}"
+                placeholder="officer@cybercell.gov.in"
+                class="{% if field_errors.get('new_email') %}is-invalid{% endif %}"
+              />
+              <div class="field-feedback {% if field_errors.get('new_email') %}is-invalid{% endif %}" data-for="new_email">{% if field_errors.get('new_email') %}&#10006; {{ field_errors.get('new_email') }}{% endif %}</div>
+            </div>
+
+            <div class="form-group">
+              <label for="new_role_key">Assign Role<span class="req-star">*</span></label>
+              <select id="new_role_key" name="role_key" class="{% if field_errors.get('new_role_key') %}is-invalid{% endif %}">
+                {% for ar in assignable_roles %}
+                  <option value="{{ ar['role_key'] }}" {% if form_data.get('role_key', 'admin') == ar['role_key'] %}selected{% endif %}>
+                    {{ ar['role_name'] }}
+                  </option>
+                {% endfor %}
+              </select>
+              <div class="field-feedback {% if field_errors.get('new_role_key') %}is-invalid{% endif %}" data-for="new_role_key">{% if field_errors.get('new_role_key') %}&#10006; {{ field_errors.get('new_role_key') }}{% endif %}</div>
+            </div>
+
+            <div class="form-group">
+              <label for="new_password">Strong Password<span class="req-star">*</span></label>
+              <input
+                type="password"
+                id="new_password"
+                name="password"
+                placeholder="10+ chars, upper, lower, digit, symbol"
+                class="{% if field_errors.get('new_password') %}is-invalid{% endif %}"
+              />
+              <div class="field-feedback {% if field_errors.get('new_password') %}is-invalid{% endif %}" data-for="new_password">{% if field_errors.get('new_password') %}&#10006; {{ field_errors.get('new_password') }}{% endif %}</div>
+            </div>
+
+            <div class="form-group">
+              <label for="new_confirm_password">Confirm Password<span class="req-star">*</span></label>
+              <input
+                type="password"
+                id="new_confirm_password"
+                name="confirm_password"
+                placeholder="Re-enter password"
+                class="{% if field_errors.get('new_confirm_password') %}is-invalid{% endif %}"
+              />
+              <div class="field-feedback {% if field_errors.get('new_confirm_password') %}is-invalid{% endif %}" data-for="new_confirm_password">{% if field_errors.get('new_confirm_password') %}&#10006; {{ field_errors.get('new_confirm_password') }}{% endif %}</div>
+            </div>
+
+            <button type="submit" id="create-admin-btn" class="btn btn-primary btn-block">Create Account &amp; Send Email</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Existing Users & Role Assignment Table -->
+      <section class="panel" aria-labelledby="users-table-heading">
+        <div class="panel-header">
+          <div>
+            <h2 id="users-table-heading">All Accounts &amp; Role Assignment</h2>
+            <p>Upgrade or change any non-Super-Admin account's rights with automatic email notification.</p>
+          </div>
+          <span class="filter-count">{{ directory|length }} accounts</span>
+        </div>
+        <div class="directory-wrap">
+          <table class="directory-table">
+            <thead>
+              <tr>
+                <th>Full Name</th>
+                <th>Phone ID</th>
+                <th>Email</th>
+                <th>Current Role</th>
+                <th>Cases</th>
+                <th>Assign Rights</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for u in directory %}
+                <tr>
+                  <td><strong>{{ u['full_name'] }}</strong></td>
+                  <td class="mono">{{ u['mobile_number'] }}</td>
+                  <td>{{ u['email'] }}</td>
+                  <td><span class="role-tag {{ u['role_key'] }}">{{ u['role_name'] }}</span></td>
+                  <td class="mono">{{ u['case_count'] }}</td>
+                  <td>
+                    {% if u['role_key'] == 'super_admin' %}
+                      <span class="field-hint mono">Protected (Single Super Admin)</span>
+                    {% elif u['id'] == user['id'] %}
+                      <span class="field-hint">Current Session</span>
+                    {% else %}
+                      <form class="inline-role-form" action="{{ url_for('update_user_role', target_user_id=u['id']) }}" method="POST" novalidate>
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+                        <select name="role_key" aria-label="Change role for {{ u['full_name'] }}">
+                          {% for ar in assignable_roles %}
+                            <option value="{{ ar['role_key'] }}" {% if ar['role_key'] == u['role_key'] %}selected{% endif %}>
+                              {{ ar['role_name'] }}
+                            </option>
+                          {% endfor %}
+                        </select>
+                        <button type="submit" class="btn btn-secondary btn-xs">Update</button>
+                      </form>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <span>Cybercrime Reporting &amp; Case Management Portal</span>
+    <span class="mono">IST: {{ current_ist_time }}</span>
+  </footer>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <script>
+    (function () {
+      const CP = window.CyberPortal;
+      const form = document.getElementById("create-user-form");
+      const nameEl = document.getElementById("new_full_name");
+      const mobileEl = document.getElementById("new_mobile_number");
+      const emailEl = document.getElementById("new_email");
+      const pwEl = document.getElementById("new_password");
+      const confirmEl = document.getElementById("new_confirm_password");
+
+      CP.attachMobileGuard(mobileEl, document.getElementById("new-mobile-counter"));
+      nameEl.addEventListener("input", () => {
+        const err = CP.validateFullName(nameEl.value);
+        CP.setFieldState(nameEl, err, err ? null : "Valid name");
+      });
+      emailEl.addEventListener("input", () => {
+        const err = CP.validateEmail(emailEl.value, true);
+        CP.setFieldState(emailEl, err, err ? null : "Valid email");
+      });
+      pwEl.addEventListener("input", () => {
+        const r = CP.evaluatePassword(pwEl.value);
+        const ok = Object.values(r).every(Boolean);
+        CP.setFieldState(pwEl, ok ? null : "Needs 10+ chars, A-Z, a-z, 0-9, symbol.", ok ? "Strong password" : null);
+      });
+      confirmEl.addEventListener("input", () => {
+        const err = confirmEl.value !== pwEl.value ? "Passwords do not match." : null;
+        CP.setFieldState(confirmEl, err, err ? null : "Match");
+      });
+
+      form.addEventListener("submit", (e) => {
+        const res = CP.evaluatePassword(pwEl.value);
+        const allPw = Object.values(res).every(Boolean);
+        const checks = [
+          CP.setFieldState(nameEl, CP.validateFullName(nameEl.value)),
+          CP.setFieldState(mobileEl, CP.validateMobile(mobileEl.value)),
+          CP.setFieldState(emailEl, CP.validateEmail(emailEl.value, true)),
+          CP.setFieldState(pwEl, allPw ? null : "Password must meet all strong policy checks."),
+          CP.setFieldState(confirmEl, confirmEl.value !== pwEl.value ? "Passwords do not match." : null),
+        ];
+        if (checks.includes(false)) e.preventDefault();
+      });
+    })();
+  </script>
+</body>
+</html>

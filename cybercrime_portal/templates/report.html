@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Case Report {{ case['tracking_id'] }} — Cyber Cell Portal</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("cybercell_theme") || "light";
+        document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <div class="report-actions no-print">
+    <a href="{{ url_for('authority_dashboard' if user['role'] in ('authority', 'super_admin') else ('admin_panel' if user['role'] == 'admin' else 'dashboard')) }}" class="btn btn-secondary btn-sm">&larr; Back to Portal</a>
+    <div class="header-actions">
+      <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Toggle day or night mode">
+        <span id="theme-toggle-icon" aria-hidden="true">&#9790;</span>
+        <span id="theme-toggle-label">Night Mode</span>
+      </button>
+      <button type="button" id="print-report-btn" class="btn btn-primary btn-sm">Print / Save as PDF</button>
+    </div>
+  </div>
+
+  <article class="report-sheet">
+    <div class="report-header">
+      <div>
+        <h1>Official Cybercrime Case Report</h1>
+        <div class="field-hint">Cyber Cell Incident Response &amp; Case Management Portal</div>
+      </div>
+      <div style="text-align: right;">
+        <div class="tracking-code">{{ case['tracking_id'] }}</div>
+        <div class="field-hint mono" style="margin-top: 6px;">Generated: {{ generated_at_ist }}</div>
+      </div>
+    </div>
+
+    <section class="report-section">
+      <h2>1. Complaint Overview</h2>
+      <table class="report-table">
+        <tr>
+          <th style="width: 24%;">Tracking ID</th>
+          <td class="mono">{{ case['tracking_id'] }}</td>
+          <th style="width: 24%;">Complaint ID</th>
+          <td class="mono">{{ case['complaint_id'] }}</td>
+        </tr>
+        <tr>
+          <th>Category</th>
+          <td>{{ case['category'] }}</td>
+          <th>Severity</th>
+          <td>{{ case['severity'] }}</td>
+        </tr>
+        <tr>
+          <th>Current Status</th>
+          <td><strong>{{ case['status'] }}</strong></td>
+          <th>Assigned Authority</th>
+          <td>{{ case['assigned_authority'] }}{% if case['assigned_officer_note'] %} ({{ case['assigned_officer_note'] }}){% endif %}</td>
+        </tr>
+        <tr>
+          <th>Incident Date / Time</th>
+          <td class="mono">{{ case['incident_date_ist'] }}</td>
+          <th>Filed On (IST)</th>
+          <td class="mono">{{ case['created_at_ist'] }}</td>
+        </tr>
+        <tr>
+          <th>Last Updated (IST)</th>
+          <td class="mono">{{ case['updated_at_ist'] }}</td>
+          <th>Update Email</th>
+          <td>{{ case['update_email'] }}</td>
+        </tr>
+      </table>
+    </section>
+
+    <section class="report-section">
+      <h2>2. Reporter Details</h2>
+      <table class="report-table">
+        <tr>
+          <th style="width: 24%;">Full Name</th>
+          <td>{{ case['reporter_name'] }}</td>
+          <th style="width: 24%;">Phone Unique ID</th>
+          <td class="mono">{{ case['reporter_mobile'] }}</td>
+        </tr>
+      </table>
+    </section>
+
+    <section class="report-section">
+      <h2>3. Incident Description &amp; IOCs</h2>
+      <table class="report-table">
+        <tr>
+          <th style="width: 24%;">Incident Title</th>
+          <td><strong>{{ case['title'] }}</strong></td>
+        </tr>
+        <tr>
+          <th>Suspect / IOC Details</th>
+          <td class="mono">{{ case['ioc_details'] or 'None provided' }}</td>
+        </tr>
+        <tr>
+          <th>Description</th>
+          <td style="white-space: pre-wrap;">{{ case['description'] }}</td>
+        </tr>
+        <tr>
+          <th>Resolution Remarks</th>
+          <td style="white-space: pre-wrap;">{{ case['resolution'] or 'Pending investigation / no resolution remarks posted yet.' }}</td>
+        </tr>
+      </table>
+    </section>
+
+    <section class="report-section">
+      <h2>4. Verified Digital Evidence Attachment</h2>
+      <table class="report-table">
+        <tr>
+          <th style="width: 24%;">Original File Name</th>
+          <td class="mono">{{ case['attachment_name'] or '—' }}</td>
+          <th style="width: 20%;">MIME / Size</th>
+          <td>{{ case['attachment_mime'] or '—' }}{% if case['attachment_size'] %} ({{ "%.2f"|format(case['attachment_size'] / 1024) }} KB){% endif %}</td>
+        </tr>
+        <tr>
+          <th>SHA-256 Integrity Hash</th>
+          <td colspan="3" class="mono" style="word-break: break-all;">{{ case['attachment_hash'] or '—' }}</td>
+        </tr>
+      </table>
+    </section>
+
+    <section class="report-section" style="margin-bottom: 0;">
+      <h2>5. Case Status Audit History (IST)</h2>
+      <table class="report-table">
+        <thead>
+          <tr>
+            <th>Timestamp (IST)</th>
+            <th>Status</th>
+            <th>Authority</th>
+            <th>Remarks</th>
+            <th>Updated By</th>
+            <th>Email Alert</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for h in history %}
+            <tr>
+              <td class="mono">{{ h['changed_at_ist'] }}</td>
+              <td>{{ h['new_status'] }}</td>
+              <td>{{ h['assigned_authority'] }}</td>
+              <td>{{ h['remarks'] or '—' }}</td>
+              <td>{{ h['updated_by'] }}</td>
+              <td>{{ h['notification_status'] or '—' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  </article>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <script>
+    document.getElementById("print-report-btn").addEventListener("click", () => window.print());
+  </script>
+</body>
+</html>

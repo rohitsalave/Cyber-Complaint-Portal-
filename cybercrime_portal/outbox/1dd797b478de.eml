@@ -1,0 +1,55 @@
+Subject: [Cyber Cell] Complaint Registered =?utf-8?b?4oCU?=
+ 9876543210-CMP-465068
+From: noreply@cybercell.gov.in
+To: aarav.sharma@example.com
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+ boundary="===============8501911492185026776=="
+
+--===============8501911492185026776==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Dear Aarav Sharma,
+
+Your cybercrime complaint has been registered.
+Tracking ID: 9876543210-CMP-465068
+Category: Phishing / Social Engineering | Severity: Medium
+Incident: 22-12-2026 (Time not specified, IST)
+Logged At: 22-12-2026 10:53:10 AM IST
+
+Track your complaint anytime using your Tracking ID on the Track Case page.
+
+--===============8501911492185026776==
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<!DOCTYPE html>
+<html>
+<body style=3D"font-family: Arial, sans-serif; background:#f3f6fa; padding:24=
+px; color:#142235;">
+  <div style=3D"max-width:600px; margin:0 auto; background:#ffffff; border:1p=
+x solid #dbe4ef; border-radius:10px; overflow:hidden;">
+    <div style=3D"background:#0c728f; color:#ffffff; padding:16px 22px;">
+      <strong style=3D"font-size:16px;">Cyber Cell Reporting Portal</strong>
+    </div>
+    <div style=3D"padding:22px;">
+      <h2 style=3D"margin:0 0 12px; font-size:16px; color:#142235;">[Cyber Ce=
+ll] Complaint Registered =E2=80=94 9876543210-CMP-465068</h2>
+      <p style=3D"margin:0; line-height:1.65; font-size:14px; color:#334155;"=
+>Dear Aarav Sharma,<br><br>Your cybercrime complaint has been registered.<br>=
+Tracking ID: 9876543210-CMP-465068<br>Category: Phishing / Social Engineering=
+ | Severity: Medium<br>Incident: 22-12-2026 (Time not specified, IST)<br>Logg=
+ed At: 22-12-2026 10:53:10 AM IST<br><br>Track your complaint anytime using y=
+our Tracking ID on the Track Case page.</p>
+    </div>
+    <div style=3D"background:#f6f9fc; border-top:1px solid #dbe4ef; padding:1=
+2px 22px; font-size:12px; color:#64748b;">
+      Automated notification &middot; Timestamps in Indian Standard Time (IST)
+    </div>
+  </div>
+</body>
+</html>
+
+--===============8501911492185026776==--

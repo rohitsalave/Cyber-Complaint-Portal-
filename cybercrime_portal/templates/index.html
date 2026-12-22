@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Secure Cybercrime Reporting & Case Management Portal with phone-number-only authentication, role-based access, IST timestamps, and verified email updates." />
+  <title>Cyber Cell Portal — Secure Incident Reporting</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("cybercell_theme") || "light";
+        document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="{{ url_for('index') }}" class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="m9 12 2 2 4-4"></path>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">Cyber Cell Portal</span>
+          <span class="brand-sub">Secure Incident Response Desk</span>
+        </span>
+      </a>
+      <nav class="topbar-actions" aria-label="Primary actions">
+        <a href="{{ url_for('track_page') }}" id="nav-track-btn" class="btn btn-secondary btn-sm">Track Case Status</a>
+        <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Toggle day or night mode">
+          <span id="theme-toggle-icon" aria-hidden="true">&#9790;</span>
+          <span id="theme-toggle-label">Night Mode</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container container-narrow">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flash-stack" role="status" aria-live="polite">
+          {% for category, message in messages %}
+            <div class="alert alert-{{ category }}">
+              <span>{{ message }}</span>
+              <button type="button" class="alert-close" aria-label="Dismiss message" onclick="this.parentElement.remove()">&times;</button>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    <div class="landing-grid">
+      <section class="landing-hero">
+        <h1>Cybercrime Reporting &amp; Case Management Portal</h1>
+        <p class="lead">
+          Sign in securely with your 10-digit phone number. File complaints with verified
+          evidence, receive email notifications on every update, and track live status in
+          Indian Standard Time (IST).
+        </p>
+
+        <div class="hero-cta-row">
+          <a href="{{ url_for('track_page') }}" id="hero-track-btn" class="btn btn-primary">
+            Track Existing Case &rarr;
+          </a>
+          <button type="button" id="hero-register-btn" class="btn btn-secondary">
+            Register Citizen Account
+          </button>
+        </div>
+
+        <div class="feature-list">
+          <div class="feature-item">
+            <strong>Phone Number Unique ID</strong>
+            <span>No username required — sign in strictly with your 10-digit mobile number (6&ndash;9).</span>
+          </div>
+          <div class="feature-item">
+            <strong>Single Super Admin Hierarchy</strong>
+            <span>Normalized Roles table with exactly one Super Admin, Admin Officers, Higher Authority &amp; Citizens.</span>
+          </div>
+          <div class="feature-item">
+            <strong>Email Updates &amp; Outbox</strong>
+            <span>Live SMTP + local .eml outbox delivers formatted updates on filing, status &amp; role changes.</span>
+          </div>
+          <div class="feature-item">
+            <strong>Executive Pie &amp; Bar Analytics</strong>
+            <span>Higher Authority &amp; Super Admin dashboards include live charts, reports &amp; role controls.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Phone-Only Authentication Card -->
+      <section class="panel" id="auth-panel" aria-label="Account sign in and registration">
+        <div class="tabs" role="tablist">
+          <button
+            type="button"
+            class="tab-btn {% if active_tab != 'register' %}active{% endif %}"
+            id="tab-login-btn"
+            role="tab"
+            aria-selected="{{ 'true' if active_tab != 'register' else 'false' }}"
+            aria-controls="tab-login"
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            class="tab-btn {% if active_tab == 'register' %}active{% endif %}"
+            id="tab-register-btn"
+            role="tab"
+            aria-selected="{{ 'true' if active_tab == 'register' else 'false' }}"
+            aria-controls="tab-register"
+          >
+            Citizen Registration
+          </button>
+        </div>
+
+        <div class="panel-body">
+          <!-- Phone-Only Login Form -->
+          <div id="tab-login" class="tab-pane {% if active_tab != 'register' %}active{% endif %}" role="tabpanel" aria-labelledby="tab-login-btn">
+            <form id="login-form" action="{{ url_for('login') }}" method="POST" novalidate>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+
+              <div class="form-group">
+                <div class="label-row">
+                  <label for="login_mobile">Phone Number (Login ID)<span class="req-star">*</span></label>
+                  <span class="char-counter" id="login-mobile-counter">{{ form_data.get('login_mobile', '')|length }}/10</span>
+                </div>
+                <input
+                  type="text"
+                  id="login_mobile"
+                  name="mobile_number"
+                  maxlength="10"
+                  inputmode="numeric"
+                  value="{{ form_data.get('login_mobile', '') }}"
+                  placeholder="10-digit phone starting with 6-9"
+                  autocomplete="tel"
+                  class="{% if field_errors.get('login_mobile') %}is-invalid{% endif %}"
+                />
+                <div class="field-feedback {% if field_errors.get('login_mobile') %}is-invalid{% endif %}" data-for="login_mobile">{% if field_errors.get('login_mobile') %}&#10006; {{ field_errors.get('login_mobile') }}{% endif %}</div>
+              </div>
+
+              <div class="form-group">
+                <label for="login_password">Password<span class="req-star">*</span></label>
+                <input
+                  type="password"
+                  id="login_password"
+                  name="password"
+                  placeholder="Enter your password"
+                  autocomplete="current-password"
+                  class="{% if field_errors.get('login_password') %}is-invalid{% endif %}"
+                />
+                <div class="field-feedback {% if field_errors.get('login_password') %}is-invalid{% endif %}" data-for="login_password">{% if field_errors.get('login_password') %}&#10006; {{ field_errors.get('login_password') }}{% endif %}</div>
+              </div>
+
+              <button type="submit" id="login-submit-btn" class="btn btn-primary btn-block">Sign In Securely</button>
+            </form>
+
+            <div class="demo-creds">
+              <h3>Pre-Generated Accounts (Login with Phone Number)</h3>
+              <table class="demo-table">
+                <thead>
+                  <tr><th>Role</th><th>Name</th><th>Phone ID</th><th>Password</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><span class="role-tag super_admin">Super Admin</span></td>
+                    <td>Chief Super Admin</td>
+                    <td class="mono">9999999999</td>
+                    <td class="mono">Super@Cyber2026!</td>
+                  </tr>
+                  <tr>
+                    <td><span class="role-tag authority">Higher Auth</span></td>
+                    <td>The Officer in Charge</td>
+                    <td class="mono">9800000001</td>
+                    <td class="mono">Chief@Cyber2026!</td>
+                  </tr>
+                  <tr>
+                    <td><span class="role-tag admin">Admin Officer</span></td>
+                    <td>Insp. Rajesh Kumar</td>
+                    <td class="mono">9888888888</td>
+                    <td class="mono">Admin@Cyber2026!</td>
+                  </tr>
+                  <tr>
+                    <td><span class="role-tag">Citizen</span></td>
+                    <td>Aarav Sharma</td>
+                    <td class="mono">9876543210</td>
+                    <td class="mono">Aarav@2026!</td>
+                  </tr>
+                  <tr>
+                    <td><span class="role-tag">Citizen</span></td>
+                    <td>Priya Nair</td>
+                    <td class="mono">8765432109</td>
+                    <td class="mono">Priya@2026!</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Registration Form (NO username — Full Name + Phone Number) -->
+          <div id="tab-register" class="tab-pane {% if active_tab == 'register' %}active{% endif %}" role="tabpanel" aria-labelledby="tab-register-btn">
+            <form id="register-form" action="{{ url_for('register') }}" method="POST" novalidate>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+
+              <div class="form-group">
+                <label for="reg_full_name">Full Name<span class="req-star">*</span></label>
+                <input
+                  type="text"
+                  id="reg_full_name"
+                  name="full_name"
+                  maxlength="60"
+                  value="{{ form_data.get('full_name', '') }}"
+                  placeholder="Enter your full name (e.g. Aarav Sharma)"
+                  autocomplete="name"
+                  class="{% if field_errors.get('reg_full_name') %}is-invalid{% endif %}"
+                />
+                <div class="field-feedback {% if field_errors.get('reg_full_name') %}is-invalid{% endif %}" data-for="reg_full_name">{% if field_errors.get('reg_full_name') %}&#10006; {{ field_errors.get('reg_full_name') }}{% endif %}</div>
+              </div>
+
+              <div class="form-group">
+                <div class="label-row">
+                  <label for="reg_mobile_number">Phone Number (Login &amp; Unique ID)<span class="req-star">*</span></label>
+                  <span class="char-counter" id="reg-mobile-counter">{{ form_data.get('mobile_number', '')|length }}/10</span>
+                </div>
+                <input
+                  type="text"
+                  id="reg_mobile_number"
+                  name="mobile_number"
+                  maxlength="10"
+                  inputmode="numeric"
+                  value="{{ form_data.get('mobile_number', '') }}"
+                  placeholder="Starts with 6-9, exactly 10 digits"
+                  autocomplete="tel"
+                  class="{% if field_errors.get('reg_mobile_number') %}is-invalid{% endif %}"
+                />
+                <div class="field-feedback {% if field_errors.get('reg_mobile_number') %}is-invalid{% endif %}" data-for="reg_mobile_number">{% if field_errors.get('reg_mobile_number') %}&#10006; {{ field_errors.get('reg_mobile_number') }}{% endif %}</div>
+              </div>
+
+              <div class="form-group">
+                <label for="reg_email">Email Address (for Case Updates)<span class="req-star">*</span></label>
+                <input
+                  type="text"
+                  id="reg_email"
+                  name="email"
+                  value="{{ form_data.get('email', '') }}"
+                  placeholder="name@example.com"
+                  autocomplete="email"
+                  class="{% if field_errors.get('reg_email') %}is-invalid{% endif %}"
+                />
+                <div class="field-feedback {% if field_errors.get('reg_email') %}is-invalid{% endif %}" data-for="reg_email">{% if field_errors.get('reg_email') %}&#10006; {{ field_errors.get('reg_email') }}{% endif %}</div>
+              </div>
+
+              <div class="form-group">
+                <label for="reg_password">Strong Password<span class="req-star">*</span></label>
+                <input
+                  type="password"
+                  id="reg_password"
+                  name="password"
+                  placeholder="Create a strong password"
+                  autocomplete="new-password"
+                  class="{% if field_errors.get('reg_password') %}is-invalid{% endif %}"
+                />
+                <div class="pw-checklist" id="pw-checklist" aria-label="Password strength rules">
+                  <span class="pw-rule" data-rule="len">&bull; 10+ characters</span>
+                  <span class="pw-rule" data-rule="upper">&bull; Uppercase (A-Z)</span>
+                  <span class="pw-rule" data-rule="lower">&bull; Lowercase (a-z)</span>
+                  <span class="pw-rule" data-rule="digit">&bull; Number (0-9)</span>
+                  <span class="pw-rule" data-rule="special">&bull; Symbol (!@#$%)</span>
+                  <span class="pw-rule" data-rule="noScript">&bull; No HTML/scripts</span>
+                </div>
+                <div class="field-feedback {% if field_errors.get('reg_password') %}is-invalid{% endif %}" data-for="reg_password">{% if field_errors.get('reg_password') %}&#10006; {{ field_errors.get('reg_password') }}{% endif %}</div>
+              </div>
+
+              <div class="form-group">
+                <label for="reg_confirm_password">Confirm Password<span class="req-star">*</span></label>
+                <input
+                  type="password"
+                  id="reg_confirm_password"
+                  name="confirm_password"
+                  placeholder="Re-enter your password"
+                  autocomplete="new-password"
+                  class="{% if field_errors.get('reg_confirm_password') %}is-invalid{% endif %}"
+                />
+                <div class="field-feedback {% if field_errors.get('reg_confirm_password') %}is-invalid{% endif %}" data-for="reg_confirm_password">{% if field_errors.get('reg_confirm_password') %}&#10006; {{ field_errors.get('reg_confirm_password') }}{% endif %}</div>
+              </div>
+
+              <button type="submit" id="register-submit-btn" class="btn btn-primary btn-block">Create Secure Account</button>
+            </form>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <span>Cybercrime Reporting &amp; Case Management Portal</span>
+    <span class="mono">IST: {{ current_ist_time }}</span>
+  </footer>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <script>
+    (function () {
+      const CP = window.CyberPortal;
+      const tabButtons = document.querySelectorAll(".tab-btn");
+      const tabPanes = document.querySelectorAll(".tab-pane");
+
+      function switchTab(targetId) {
+        tabButtons.forEach((b) => {
+          const isMatch = b.getAttribute("aria-controls") === targetId;
+          b.classList.toggle("active", isMatch);
+          b.setAttribute("aria-selected", isMatch ? "true" : "false");
+        });
+        tabPanes.forEach((p) => p.classList.toggle("active", p.id === targetId));
+      }
+
+      tabButtons.forEach((btn) => {
+        btn.addEventListener("click", () => switchTab(btn.getAttribute("aria-controls")));
+      });
+
+      const heroRegBtn = document.getElementById("hero-register-btn");
+      if (heroRegBtn) {
+        heroRegBtn.addEventListener("click", () => {
+          switchTab("tab-register");
+          document.getElementById("auth-panel").scrollIntoView({ behavior: "smooth" });
+          document.getElementById("reg_full_name").focus();
+        });
+      }
+
+      // Login phone-only guard
+      const loginForm = document.getElementById("login-form");
+      const loginMobile = document.getElementById("login_mobile");
+      const loginPw = document.getElementById("login_password");
+      CP.attachMobileGuard(loginMobile, document.getElementById("login-mobile-counter"));
+
+      loginPw.addEventListener("input", () => {
+        if (CP.hasScriptOrHtml(loginPw.value)) {
+          CP.setFieldState(loginPw, "Password cannot contain HTML tags or script code.");
+        } else {
+          CP.setFieldState(loginPw, null, null);
+        }
+      });
+
+      loginForm.addEventListener("submit", (e) => {
+        const ok1 = CP.setFieldState(loginMobile, CP.validateMobile(loginMobile.value));
+        const ok2 = CP.setFieldState(
+          loginPw,
+          CP.hasScriptOrHtml(loginPw.value)
+            ? "Password cannot contain HTML tags or script code."
+            : !loginPw.value
+              ? "Password is required."
+              : null
+        );
+        if (!ok1 || !ok2) e.preventDefault();
+      });
+
+      // Registration form live validation
+      const regForm = document.getElementById("register-form");
+      const regName = document.getElementById("reg_full_name");
+      const regMobile = document.getElementById("reg_mobile_number");
+      const regEmail = document.getElementById("reg_email");
+      const regPw = document.getElementById("reg_password");
+      const regConfirm = document.getElementById("reg_confirm_password");
+
+      CP.attachMobileGuard(regMobile, document.getElementById("reg-mobile-counter"));
+
+      regName.addEventListener("input", () => {
+        const err = CP.validateFullName(regName.value);
+        CP.setFieldState(regName, err, err ? null : "Valid name");
+      });
+
+      regEmail.addEventListener("input", () => {
+        const err = CP.validateEmail(regEmail.value, true);
+        CP.setFieldState(regEmail, err, err ? null : "Valid email address");
+      });
+
+      function updateChecklist() {
+        const res = CP.evaluatePassword(regPw.value);
+        document.querySelectorAll("#pw-checklist .pw-rule").forEach((el) => {
+          const key = el.dataset.rule;
+          el.classList.remove("pass", "fail");
+          if (!regPw.value) return;
+          el.classList.add(res[key] ? "pass" : "fail");
+        });
+        return res;
+      }
+
+      regPw.addEventListener("input", () => {
+        const res = updateChecklist();
+        const allPass = Object.values(res).every(Boolean);
+        CP.setFieldState(
+          regPw,
+          !res.noScript
+            ? "Password cannot contain HTML tags or script code."
+            : regPw.value && !allPass
+              ? "Meet all password policy requirements above."
+              : null,
+          allPass ? "Strong password" : null
+        );
+        if (regConfirm.value) {
+          CP.setFieldState(
+            regConfirm,
+            regConfirm.value !== regPw.value ? "Passwords do not match." : null,
+            regConfirm.value === regPw.value ? "Passwords match" : null
+          );
+        }
+      });
+
+      regConfirm.addEventListener("input", () => {
+        const err = !regConfirm.value
+          ? "Please confirm your password."
+          : regConfirm.value !== regPw.value
+            ? "Passwords do not match."
+            : null;
+        CP.setFieldState(regConfirm, err, err ? null : "Passwords match");
+      });
+
+      regForm.addEventListener("submit", (e) => {
+        const okN = CP.setFieldState(regName, CP.validateFullName(regName.value));
+        const okM = CP.setFieldState(regMobile, CP.validateMobile(regMobile.value));
+        const okE = CP.setFieldState(regEmail, CP.validateEmail(regEmail.value, true));
+        const res = updateChecklist();
+        const allPw = Object.values(res).every(Boolean);
+        const okP = CP.setFieldState(
+          regPw,
+          allPw ? null : "Password must satisfy all 6 strong policy checks above."
+        );
+        const okC = CP.setFieldState(
+          regConfirm,
+          !regConfirm.value
+            ? "Please confirm your password."
+            : regConfirm.value !== regPw.value
+              ? "Passwords do not match."
+              : null
+        );
+        if (!okN || !okM || !okE || !okP || !okC) e.preventDefault();
+      });
+    })();
+  </script>
+</body>
+</html>

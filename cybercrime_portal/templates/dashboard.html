@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="csrf-token" content="{{ csrf_token() }}" />
+  <meta name="description" content="Citizen cybercrime reporting dashboard with mandatory verified evidence upload, email notifications, and downloadable case reports." />
+  <title>Citizen Dashboard — Cyber Cell Portal</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("cybercell_theme") || "light";
+        document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="{{ url_for('dashboard') }}" class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="m9 12 2 2 4-4"></path>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">Cyber Cell Portal</span>
+          <span class="brand-sub">Citizen Reporting Desk</span>
+        </span>
+      </a>
+      <div class="topbar-actions">
+        <span class="session-pill active" id="session-timer" data-duration="{{ session_duration_seconds }}" title="Idle timer starts only when inactive">
+          <span id="session-timer-prefix">Active</span> &middot; <span id="session-timer-text">Timer Paused</span>
+        </span>
+        <a href="{{ url_for('track_page') }}" class="btn btn-secondary btn-sm">Track Case</a>
+        <span class="user-pill">
+          <strong>{{ user['full_name'] }}</strong>
+          <span class="mono" style="font-size:11.5px;">{{ user['mobile_number'] }}</span>
+          <span class="role-tag">{{ user['role_name'] }}</span>
+        </span>
+        <a href="{{ url_for('logout') }}" id="logout-btn" class="btn btn-ghost btn-sm">Sign Out</a>
+        <button type="button" id="theme-toggle-btn" class="theme-toggle" aria-label="Toggle day or night mode">
+          <span id="theme-toggle-icon" aria-hidden="true">&#9790;</span>
+          <span id="theme-toggle-label">Night Mode</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flash-stack" role="status" aria-live="polite">
+          {% for category, message in messages %}
+            <div class="alert alert-{{ category }}">
+              <span>{{ message }}</span>
+              <button type="button" class="alert-close" aria-label="Dismiss message" onclick="this.parentElement.remove()">&times;</button>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    <div class="page-header">
+      <div>
+        <h1>Incident Reporting Dashboard</h1>
+        <p>Your unique User ID is <strong class="mono">{{ user['mobile_number'] }}</strong>. All dates and times are recorded in Indian Standard Time (IST).</p>
+      </div>
+      <div class="header-actions">
+        <a href="{{ url_for('citizen_csv_report') }}" class="btn btn-secondary btn-sm" id="export-citizen-csv">
+          Download My Cases (CSV)
+        </a>
+      </div>
+    </div>
+
+    <section class="metrics-row" aria-label="Personal case summary">
+      <div class="metric-card">
+        <div class="metric-label">Total Submitted</div>
+        <div class="metric-value">{{ stats.total }}</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Reported</div>
+        <div class="metric-value">{{ stats.reported }}</div>
+      </div>
+      <div class="metric-card active">
+        <div class="metric-label">In Progress / Escalated</div>
+        <div class="metric-value">{{ stats.active }}</div>
+      </div>
+      <div class="metric-card resolved">
+        <div class="metric-label">Resolved / Closed</div>
+        <div class="metric-value">{{ stats.resolved }}</div>
+      </div>
+    </section>
+
+    <div class="dashboard-grid">
+      <!-- Complaint Submission Form -->
+      <section class="panel" aria-labelledby="report-heading">
+        <div class="panel-header">
+          <div>
+            <h2 id="report-heading">File Cybercrime Complaint</h2>
+            <p>Tracking ID format: <span class="mono">{{ user['mobile_number'] }}-CMP-XXXXXX</span></p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <form id="complaint-form" action="{{ url_for('submit_case') }}" method="POST" enctype="multipart/form-data" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+
+            <div class="form-grid">
+              <div class="form-group full">
+                <label for="category">Category<span class="req-star">*</span></label>
+                <select id="category" name="category" class="{% if field_errors.get('category') %}is-invalid{% endif %}">
+                  {% for cat in categories %}
+                    <option value="{{ cat }}" {% if form_data.get('category') == cat %}selected{% endif %}>{{ cat }}</option>
+                  {% endfor %}
+                </select>
+                <div class="field-feedback {% if field_errors.get('category') %}is-invalid{% endif %}" data-for="category">{% if field_errors.get('category') %}&#10006; {{ field_errors.get('category') }}{% endif %}</div>
+              </div>
+
+              <div class="form-group full triple-date-grid">
+                <div class="form-group" style="margin-bottom:0;">
+                  <label for="severity">Severity<span class="req-star">*</span></label>
+                  <select id="severity" name="severity" class="{% if field_errors.get('severity') %}is-invalid{% endif %}">
+                    {% for sev in severities %}
+                      <option value="{{ sev }}" {% if form_data.get('severity', 'Medium') == sev %}selected{% endif %}>{{ sev }}</option>
+                    {% endfor %}
+                  </select>
+                  <div class="field-feedback {% if field_errors.get('severity') %}is-invalid{% endif %}" data-for="severity">{% if field_errors.get('severity') %}&#10006; {{ field_errors.get('severity') }}{% endif %}</div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:0;">
+                  <label for="incident_date">Incident Date (Calendar)<span class="req-star">*</span></label>
+                  <input
+                    type="date"
+                    id="incident_date"
+                    name="incident_date"
+                    max="{{ today_ist_iso }}"
+                    value="{{ form_data.get('incident_date', '') }}"
+                    class="{% if field_errors.get('incident_date') %}is-invalid{% endif %}"
+                  />
+                  <div class="field-feedback {% if field_errors.get('incident_date') %}is-invalid{% endif %}" data-for="incident_date">{% if field_errors.get('incident_date') %}&#10006; {{ field_errors.get('incident_date') }}{% endif %}</div>
+                </div>
+
+                <div class="form-group" style="margin-bottom:0;">
+                  <label for="incident_time">Time HH:MM (Optional)</label>
+                  <input
+                    type="text"
+                    id="incident_time"
+                    name="incident_time"
+                    maxlength="5"
+                    value="{{ form_data.get('incident_time', '') }}"
+                    placeholder="e.g. 14:30"
+                    class="{% if field_errors.get('incident_time') %}is-invalid{% endif %}"
+                  />
+                  <div class="field-feedback {% if field_errors.get('incident_time') %}is-invalid{% endif %}" data-for="incident_time">{% if field_errors.get('incident_time') %}&#10006; {{ field_errors.get('incident_time') }}{% endif %}</div>
+                </div>
+              </div>
+
+              <div class="form-group full">
+                <label for="title">Incident Title<span class="req-star">*</span></label>
+                <input
+                  type="text"
+                  id="title"
+                  name="title"
+                  value="{{ form_data.get('title', '') }}"
+                  placeholder="Short summary (min 5 characters, no HTML/scripts)"
+                  class="{% if field_errors.get('title') %}is-invalid{% endif %}"
+                />
+                <div class="field-feedback {% if field_errors.get('title') %}is-invalid{% endif %}" data-for="title">{% if field_errors.get('title') %}&#10006; {{ field_errors.get('title') }}{% endif %}</div>
+              </div>
+
+              <div class="form-group full">
+                <label for="update_email">Email for Case Updates<span class="req-star">*</span></label>
+                <input
+                  type="text"
+                  id="update_email"
+                  name="update_email"
+                  value="{{ form_data.get('update_email', '') }}"
+                  placeholder="name@example.com"
+                  class="{% if field_errors.get('update_email') %}is-invalid{% endif %}"
+                />
+                <div class="field-feedback {% if field_errors.get('update_email') %}is-invalid{% endif %}" data-for="update_email">{% if field_errors.get('update_email') %}&#10006; {{ field_errors.get('update_email') }}{% endif %}</div>
+              </div>
+
+              <div class="form-group full">
+                <label for="ioc_details">Suspect / IOC Details</label>
+                <input
+                  type="text"
+                  id="ioc_details"
+                  name="ioc_details"
+                  value="{{ form_data.get('ioc_details', '') }}"
+                  placeholder="URL, Phone, UPI ID, Email, or IP address"
+                  class="{% if field_errors.get('ioc_details') %}is-invalid{% endif %}"
+                />
+                <div class="field-feedback {% if field_errors.get('ioc_details') %}is-invalid{% endif %}" data-for="ioc_details">{% if field_errors.get('ioc_details') %}&#10006; {{ field_errors.get('ioc_details') }}{% endif %}</div>
+              </div>
+
+              <div class="form-group full">
+                <label for="description">Description<span class="req-star">*</span></label>
+                <textarea
+                  id="description"
+                  name="description"
+                  placeholder="Provide timeline, transaction refs, and impact (min 15 characters)..."
+                  class="{% if field_errors.get('description') %}is-invalid{% endif %}"
+                >{{ form_data.get('description', '') }}</textarea>
+                <div class="field-feedback {% if field_errors.get('description') %}is-invalid{% endif %}" data-for="description">{% if field_errors.get('description') %}&#10006; {{ field_errors.get('description') }}{% endif %}</div>
+              </div>
+
+              <div class="form-group full">
+                <label for="evidence">Digital Evidence Attachment (Mandatory)<span class="req-star">*</span></label>
+                <input
+                  type="file"
+                  id="evidence"
+                  name="evidence"
+                  class="{% if field_errors.get('evidence') %}is-invalid{% endif %}"
+                />
+                <span class="field-hint">Images (.png, .jpg, .jpeg, .webp) or PDF (.pdf) only &middot; Max 10 MB &middot; Single extension only (double extensions blocked).</span>
+                <div class="field-feedback {% if field_errors.get('evidence') %}is-invalid{% endif %}" data-for="evidence">{% if field_errors.get('evidence') %}&#10006; {{ field_errors.get('evidence') }}{% endif %}</div>
+              </div>
+
+              <div class="form-group full">
+                <button type="submit" id="submit-case-btn" class="btn btn-primary btn-block">Submit Verified Complaint</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- Personal Case History -->
+      <section class="panel" aria-labelledby="history-heading">
+        <div class="panel-header">
+          <div>
+            <h2 id="history-heading">My Complaint History</h2>
+            <p>View live authority assignment, SHA-256 verified attachments, email alerts, and printable reports.</p>
+          </div>
+          <span class="filter-count">{{ cases|length }} record{% if cases|length != 1 %}s{% endif %}</span>
+        </div>
+
+        {% if cases %}
+          <div class="case-list">
+            {% for case in cases %}
+              {% set sev_cls = 'badge-sev-' + case['severity']|lower %}
+              {% set st = case['status']|lower %}
+              {% if 'resolved' in st %}
+                {% set st_cls = 'badge-status-resolved' %}
+              {% elif 'escalated' in st %}
+                {% set st_cls = 'badge-status-escalated' %}
+              {% elif 'evidence' in st %}
+                {% set st_cls = 'badge-status-evidence-analysis' %}
+              {% elif 'investigation' in st %}
+                {% set st_cls = 'badge-status-under-investigation' %}
+              {% else %}
+                {% set st_cls = 'badge-status-reported' %}
+              {% endif %}
+
+              <article class="case-item">
+                <div class="case-item-top">
+                  <div class="case-badges">
+                    <span class="tracking-code">{{ case['tracking_id'] }}</span>
+                    <button type="button" class="btn btn-ghost btn-xs" data-copy="{{ case['tracking_id'] }}">Copy ID</button>
+                  </div>
+                  <div class="case-badges">
+                    <span class="badge {{ sev_cls }}">{{ case['severity'] }}</span>
+                    <span class="badge {{ st_cls }}">{{ case['status'] }}</span>
+                  </div>
+                </div>
+
+                <h3 class="case-title">{{ case['title'] }}</h3>
+
+                <div class="case-meta-strip">
+                  <span>Category: <strong>{{ case['category'] }}</strong></span>
+                  <span>Authority: <strong>{{ case['assigned_authority'] }}{% if case['assigned_officer_note'] %} ({{ case['assigned_officer_note'] }}){% endif %}</strong></span>
+                  <span>Incident: <strong class="mono">{{ case['incident_date_ist'] }}</strong></span>
+                  <span>Filed: <strong class="mono">{{ case['created_at_ist'] }}</strong></span>
+                  <span>Updates to: <strong>{{ case['update_email'] }}</strong></span>
+                </div>
+
+                <p class="case-desc">{{ case['description'] }}</p>
+
+                <div class="case-actions-row">
+                  {% if case['ioc_details'] %}
+                    <span class="ioc-tag">IOC: {{ case['ioc_details'] }}</span>
+                  {% endif %}
+                  {% if case['attachment_id'] %}
+                    <a class="evidence-link" href="{{ url_for('download_attachment', attachment_id=case['attachment_id']) }}">
+                      Evidence: {{ case['attachment_name'] }} ({{ "%.2f"|format(case['attachment_size'] / 1024) }} KB)
+                    </a>
+                  {% endif %}
+                  <a class="btn btn-secondary btn-xs" href="{{ url_for('complaint_report', complaint_id=case['complaint_id']) }}" target="_blank" rel="noopener">
+                    View / Print Report
+                  </a>
+                </div>
+
+                {% if case['attachment_hash'] %}
+                  <div class="field-hint mono" style="margin-top: 6px; word-break: break-all;">
+                    SHA-256: {{ case['attachment_hash'] }}
+                  </div>
+                {% endif %}
+
+                {% if case['resolution'] %}
+                  <div style="margin-top: 12px;">
+                    <div class="meta-label">Resolution Remarks</div>
+                    <div class="resolution-box">{{ case['resolution'] }}</div>
+                  </div>
+                {% endif %}
+              </article>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="empty-state">
+            <h3>No complaints filed yet</h3>
+            <p>Submit your first incident report using the form on the left.</p>
+          </div>
+        {% endif %}
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <span>Cybercrime Reporting &amp; Case Management Portal</span>
+    <span class="mono">IST: {{ current_ist_time }}</span>
+  </footer>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <script>
+    (function () {
+      const CP = window.CyberPortal;
+      const form = document.getElementById("complaint-form");
+      const titleEl = document.getElementById("title");
+      const dateEl = document.getElementById("incident_date");
+      const timeEl = document.getElementById("incident_time");
+      const emailEl = document.getElementById("update_email");
+      const iocEl = document.getElementById("ioc_details");
+      const descEl = document.getElementById("description");
+      const fileEl = document.getElementById("evidence");
+      const maxDateIso = "{{ today_ist_iso }}";
+
+      titleEl.addEventListener("input", () => {
+        const err = CP.validateSafeText(titleEl.value, "Incident Title", true, 5, 140);
+        CP.setFieldState(titleEl, err, err ? null : "Valid title");
+      });
+
+      dateEl.addEventListener("change", () => {
+        const err = CP.validateIncidentDate(dateEl.value, maxDateIso);
+        CP.setFieldState(dateEl, err, err ? null : "Valid IST date");
+      });
+
+      timeEl.addEventListener("input", () => {
+        // Keep digits and colon only, max 5 chars (HH:MM)
+        let cleaned = "";
+        for (let i = 0; i < timeEl.value.length; i++) {
+          const ch = timeEl.value[i];
+          if ((ch >= "0" && ch <= "9") || ch === ":") cleaned += ch;
+        }
+        if (cleaned.length > 5) cleaned = cleaned.slice(0, 5);
+        if (timeEl.value !== cleaned) timeEl.value = cleaned;
+        if (!cleaned) {
+          CP.setFieldState(timeEl, null, null);
+          return;
+        }
+        const err = CP.validateIncidentTime(cleaned);
+        CP.setFieldState(timeEl, err, err ? null : "Valid HH:MM (IST)");
+      });
+
+      emailEl.addEventListener("input", () => {
+        const err = CP.validateEmail(emailEl.value, true);
+        CP.setFieldState(emailEl, err, err ? null : "Updates will be sent here");
+      });
+
+      iocEl.addEventListener("input", () => {
+        if (!iocEl.value.trim()) {
+          CP.setFieldState(iocEl, null, null);
+          return;
+        }
+        const err = CP.validateSafeText(iocEl.value, "Suspect / IOC Details", false, 0, 300);
+        CP.setFieldState(iocEl, err, err ? null : "Clean input");
+      });
+
+      descEl.addEventListener("input", () => {
+        const err = CP.validateSafeText(descEl.value, "Description", true, 15, 4000);
+        CP.setFieldState(descEl, err, err ? null : "Valid description (" + descEl.value.trim().length + " chars)");
+      });
+
+      fileEl.addEventListener("change", () => {
+        const err = CP.validateEvidenceFile(fileEl);
+        if (err) {
+          CP.setFieldState(fileEl, err, null);
+        } else {
+          const f = fileEl.files[0];
+          const sizeStr = f.size >= 1024 * 1024
+            ? (f.size / (1024 * 1024)).toFixed(2) + " MB"
+            : (f.size / 1024).toFixed(1) + " KB";
+          CP.setFieldState(fileEl, null, "Ready to upload: " + f.name + " (" + sizeStr + ")");
+        }
+      });
+
+      form.addEventListener("submit", (e) => {
+        const checks = [
+          CP.setFieldState(titleEl, CP.validateSafeText(titleEl.value, "Incident Title", true, 5, 140)),
+          CP.setFieldState(dateEl, CP.validateIncidentDate(dateEl.value, maxDateIso)),
+          CP.setFieldState(timeEl, CP.validateIncidentTime(timeEl.value)),
+          CP.setFieldState(emailEl, CP.validateEmail(emailEl.value, true)),
+          CP.setFieldState(iocEl, CP.validateSafeText(iocEl.value, "Suspect / IOC Details", false, 0, 300)),
+          CP.setFieldState(descEl, CP.validateSafeText(descEl.value, "Description", true, 15, 4000)),
+          CP.setFieldState(fileEl, CP.validateEvidenceFile(fileEl)),
+        ];
+        if (checks.includes(false)) e.preventDefault();
+      });
+    })();
+  </script>
+</body>
+</html>
